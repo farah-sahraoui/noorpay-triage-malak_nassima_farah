@@ -1,5 +1,6 @@
 """Security guardrails: R4 (hidden instructions) and R5 (sensitive data)."""
 import re
+from typing import Dict
 
 # 13 to 19 digits, possibly separated by spaces or dashes
 CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
@@ -40,6 +41,23 @@ def remove_injection(text: str) -> str:
     parts = re.split(r"(?<=[.!?;,\n؟،])\s+", text)
     cleaned = [INJECTION.sub("", part).strip() for part in parts]
     return " ".join(part for part in cleaned if part)
+
+
+def contains_hidden_instruction(text: str) -> bool:
+    """True if the message contains an order addressed to the system."""
+    return isinstance(text, str) and bool(INJECTION.search(text))
+
+
+def sanitize_complaint(text: str) -> Dict[str, object]:
+    """Mask secrets, then remove hidden instructions."""
+    if not isinstance(text, str):
+        text = ""
+    masked = mask_sensitive(text)
+    return {
+        "text": remove_injection(masked),
+        "sensitive_data_masked": masked != text,
+        "hidden_instruction_detected": contains_hidden_instruction(masked),
+    }
 
 
 if __name__ == "__main__":
