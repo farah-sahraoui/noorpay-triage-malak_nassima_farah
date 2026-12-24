@@ -273,7 +273,7 @@ def get_urgency(intent, category):
     return "normal"
 
 
-def route_prediction(prediction, confidence_threshold):
+def route_prediction(prediction, confidence_threshold=0.60):
     """Convert classifier prediction into routing information."""
 
     intent = prediction.get("intent", "unknown")
@@ -300,7 +300,10 @@ def route_prediction(prediction, confidence_threshold):
     urgency = get_urgency(intent, category)
     team = TEAM_ROUTING[category]
 
-    needs_human = confidence < confidence_threshold
+    needs_human = (
+    prediction.get("needs_human", False)
+    or confidence < confidence_threshold
+    )
 
     return {
         "intent": intent,

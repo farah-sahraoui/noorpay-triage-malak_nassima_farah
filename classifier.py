@@ -1,10 +1,23 @@
+
 import pandas as pd
 import joblib
 
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from taxonomy import map_intent
+
+
+# Intents that belong to the suspected_fraud category.
+FRAUD_INTENTS = {
+    "card_payment_not_recognised",
+    "cash_withdrawal_not_recognised",
+    "compromised_card",
+    "direct_debit_payment_not_recognised",
+    "lost_or_stolen_card",
+    "lost_or_stolen_phone",
+}
+
+FRAUD_THRESHOLD = 0.20
 
 
 CATEGORY_KEYWORDS = {
@@ -57,6 +70,7 @@ def create_classifier():
 
     return model
 
+
 def train_classifier(train_path, model_path="noorpay_model.joblib"):
     data = pd.read_json(train_path, lines=True)
 
@@ -72,8 +86,7 @@ def train_classifier(train_path, model_path="noorpay_model.joblib"):
 
 
 def load_classifier(model_path="noorpay_model.joblib"):
-    model = joblib.load(model_path)
-    return model
+    return joblib.load(model_path)
 
 
 def predict_intent(model, text):
@@ -88,12 +101,51 @@ def predict_intent(model, text):
 
 
 def predict_complaint(model, text):
-    intent, confidence = predict_intent(model, text)
+    """
+    Predict the intent and confidence.
 
-    result = map_intent(intent)
-    result["confidence"] = confidence
+    Flag complaints for human review when:
+    - The suspected-fraud probability is at least 0.20,
+      but the top predicted intent is not a fraud intent.
+    - The model fails for any reason.
+    """
 
-    return result
+    try:
+        probabilities = model.predict_proba([text])[0]
+        classes = model.classes_
+
+        predicted_index = probabilities.argmax()
+
+        intent = str(classes[predicted_index])
+        confidence = float(probabilities[predicted_index])
+
+        # Sum probabilities of all suspected-fraud intents.
+        fraud_probability = sum(
+            float(probabilities[i])
+            for i, class_name in enumerate(classes)
+            if class_name in FRAUD_INTENTS
+        )
+
+        needs_human = (
+            fraud_probability >= FRAUD_THRESHOLD
+            and intent not in FRAUD_INTENTS
+        )
+
+        return {
+            "intent": intent,
+            "confidence": confidence,
+            "needs_human": needs_human
+        }
+
+    except Exception as error:
+        print(f"Classifier error: {error}")
+
+        # Safe fallback: never automatically route a failed prediction.
+        return {
+            "intent": "unknown",
+            "confidence": 0.0,
+            "needs_human": True
+        }
 
 
 def keyword_predict(text):

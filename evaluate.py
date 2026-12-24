@@ -1,3 +1,5 @@
+
+
 import pandas as pd
 import numpy as np
 
@@ -7,64 +9,138 @@ from sklearn.metrics import (
     recall_score
 )
 
+from sklearn.model_selection import train_test_split
+
 from classifier import (
     create_classifier,
     keyword_predict,
-    predict_intent
+    predict_intent,
+    predict_complaint,
+    FRAUD_INTENTS,
+    FRAUD_THRESHOLD
 )
 
 from taxonomy import map_intent
-from sklearn.model_selection import train_test_split
 
 
+# ============================================================
+# 1. EVALUATE THE FRAUD SAFEGUARD
+# ============================================================
 
+def evaluate_fraud_safeguard(model, dev):
+
+    print("\n--- Fraud Safeguard Evaluation ---")
+
+    missed_fraud = 0
+    flagged_for_review = 0
+    not_flagged = 0
+
+    for _, row in dev.iterrows():
+
+        result = predict_complaint(model, row["text"])
+
+        actual_fraud = row["category"] == "suspected_fraud"
+        predicted_fraud = result["intent"] in FRAUD_INTENTS
+
+        # Examine actual fraud complaints predicted as non-fraud.
+        if actual_fraud and not predicted_fraud:
+
+            probabilities = model.predict_proba([row["text"]])[0]
+            classes = model.classes_
+
+            fraud_probability = sum(
+                float(probabilities[i])
+                for i, class_name in enumerate(classes)
+                if class_name in FRAUD_INTENTS
+            )
+
+            missed_fraud += 1
+
+            if result["needs_human"]:
+                flagged_for_review += 1
+            else:
+                not_flagged += 1
+
+            # Diagnostic information for each missed fraud case.
+            print("\nMisclassified fraud complaint:")
+            print("Text:", row["text"])
+            print("Actual intent:", row["intent"])
+            print("Predicted intent:", result["intent"])
+            print("Confidence:", round(result["confidence"], 4))
+            print(
+                "Combined fraud probability:",
+                round(fraud_probability, 4)
+            )
+            print("Fraud threshold:", FRAUD_THRESHOLD)
+            print("Needs human:", result["needs_human"])
+
+    print("\n--- Fraud Safeguard Summary ---")
+
+    print("Actual fraud predicted as non-fraud:", missed_fraud)
+    print("Flagged for human review:", flagged_for_review)
+    print("Not flagged:", not_flagged)
+
+    if missed_fraud > 0:
+
+        safeguard_coverage = flagged_for_review / missed_fraud
+
+        print(
+            "Fraud safeguard coverage:",
+            round(safeguard_coverage, 4)
+        )
+
+    else:
+        print("No incorrectly predicted fraud cases found.")
+
+
+# ============================================================
+# 2. EVALUATE THE MODELS
+# ============================================================
 
 def evaluate_model(train_path, dev_path):
-    # 1. Load datasets
+
+    # Load datasets
     train = pd.read_json(train_path, lines=True)
     dev = pd.read_json(dev_path, lines=True)
 
-    # 2. Train the ML model
+    # Train the ML model
     model = create_classifier()
     model.fit(train["text"], train["intent"])
 
-    # 3. Get predicted intents
+    # Predict intents
     predicted_intents = [
         predict_intent(model, text)[0]
         for text in dev["text"]
     ]
 
-    # 4. Convert predicted intents into categories
+    # Convert predicted intents into categories
     ml_predictions = [
         map_intent(intent)["category"]
         for intent in predicted_intents
     ]
 
-    # 5. Get keyword baseline predictions
+    # Keyword baseline predictions
     keyword_predictions = dev["text"].apply(keyword_predict)
 
-    # 6. Evaluate both models
+    # Evaluate both models
     for name, predictions in [
         ("Keyword Baseline", keyword_predictions),
         ("TF-IDF + Logistic Regression", ml_predictions)
     ]:
+
         predictions = pd.Series(predictions, index=dev.index)
 
         print(f"\n--- {name} ---")
 
         # Overall Macro F1
-        print(
-            "Macro F1:",
-            round(
-                f1_score(
-                    dev["category"],
-                    predictions,
-                    average="macro",
-                    zero_division=0
-                ),
-                4
-            )
+        macro_f1 = f1_score(
+            dev["category"],
+            predictions,
+            average="macro",
+            zero_division=0
         )
+
+        print("Macro F1:", round(macro_f1, 4))
 
         # Classification report
         print(
@@ -77,6 +153,7 @@ def evaluate_model(train_path, dev_path):
 
         # Performance by language
         for language in ["en", "darija"]:
+
             mask = dev["lang"] == language
 
             score = f1_score(
@@ -97,7 +174,7 @@ def evaluate_model(train_path, dev_path):
 
         print("Fraud Recall:", round(fraud_recall, 4))
 
-    # 7. Evaluate urgency accuracy for the ML model
+    # Evaluate urgency accuracy
     actual_urgencies = [
         map_intent(intent)["urgency"]
         for intent in dev["intent"]
@@ -115,10 +192,16 @@ def evaluate_model(train_path, dev_path):
     print("\n--- ML Urgency Evaluation ---")
     print("Urgency Accuracy:", round(urgency_accuracy, 4))
 
+    # Evaluate the fraud safeguard
+    evaluate_fraud_safeguard(model, dev)
 
 
+# ============================================================
+# 3. TUNE THE CONFIDENCE THRESHOLD
+# ============================================================
 
 def tune_threshold(train_path):
+
     train = pd.read_json(train_path, lines=True)
 
     # Split training data into training and validation sets
@@ -136,6 +219,7 @@ def tune_threshold(train_path):
 
     # Get predictions and probabilities
     probabilities = model.predict_proba(X_val)
+
     predicted_indices = probabilities.argmax(axis=1)
     predicted_intents = model.classes_[predicted_indices]
 
@@ -150,7 +234,7 @@ def tune_threshold(train_path):
         for intent in y_val
     ]
 
-    # Get the confidence of each prediction
+    # Get confidence of each prediction
     confidence = probabilities.max(axis=1)
 
     # Calculate overall accuracy
@@ -162,6 +246,7 @@ def tune_threshold(train_path):
         np.array(predicted_categories) == np.array(actual_categories)
     ).mean()
 
+    print("\n--- Overall Validation Accuracy ---")
     print("Intent accuracy:", round(intent_accuracy, 4))
     print("Category accuracy:", round(category_accuracy, 4))
 
@@ -171,12 +256,14 @@ def tune_threshold(train_path):
     print("\n--- Threshold Tuning ---")
 
     for threshold in thresholds:
+
         accepted = confidence >= threshold
 
         coverage = accepted.mean()
         review_rate = 1 - coverage
 
         if accepted.sum() > 0:
+
             accepted_category_accuracy = np.mean([
                 predicted_categories[i] == actual_categories[i]
                 for i in range(len(accepted))
@@ -203,12 +290,16 @@ def tune_threshold(train_path):
 
     # Prepare fraud labels
     actual_fraud = np.array(actual_categories) == "suspected_fraud"
-    predicted_fraud = np.array(predicted_categories) == "suspected_fraud"
 
-    # Compare fraud safety across different thresholds
-    print("\n--- Fraud Safety by Threshold ---")
+    predicted_fraud = (
+        np.array(predicted_categories) == "suspected_fraud"
+    )
+
+    # Compare fraud safety across confidence thresholds
+    print("\n--- Fraud Safety by Confidence Threshold ---")
 
     for threshold in thresholds:
+
         accepted = confidence >= threshold
 
         correctly_detected = (
@@ -219,7 +310,7 @@ def tune_threshold(train_path):
             actual_fraud & ~accepted
         )
 
-        missed_fraud = (
+        incorrectly_accepted = (
             actual_fraud & ~predicted_fraud & accepted
         )
 
@@ -227,20 +318,26 @@ def tune_threshold(train_path):
             f"Threshold: {threshold:.2f} | "
             f"Correctly detected: {correctly_detected.sum()} | "
             f"Sent to review: {fraud_sent_to_review.sum()} | "
-            f"Incorrectly accepted: {missed_fraud.sum()}"
+            f"Incorrectly accepted: {incorrectly_accepted.sum()}"
         )
 
-    # Inspect incorrectly accepted fraud at threshold 0.20
+    # Inspect incorrectly accepted fraud at confidence threshold 0.20
     threshold = 0.20
     accepted = confidence >= threshold
 
-    missed_fraud = actual_fraud & ~predicted_fraud & accepted
+    missed_fraud = (
+        actual_fraud & ~predicted_fraud & accepted
+    )
 
-    print("\n--- Incorrectly Accepted Fraud Examples (Threshold 0.20) ---")
+    print(
+        "\n--- Incorrectly Accepted Fraud Examples "
+        "(Confidence Threshold 0.20) ---"
+    )
 
     missed_indices = np.where(missed_fraud)[0]
 
     for i in missed_indices:
+
         print("\nText:", X_val.iloc[i])
         print("Actual intent:", y_val.iloc[i])
         print("Predicted intent:", predicted_intents[i])
@@ -258,9 +355,13 @@ def tune_threshold(train_path):
         "declined_card_payment",
         "wrong_amount_of_cash_received"
     ]:
+
         print(intent, "->", map_intent(intent))
 
 
+# ============================================================
+# 4. MAIN
+# ============================================================
 
 if __name__ == "__main__":
 
@@ -276,3 +377,4 @@ if __name__ == "__main__":
     tune_threshold(
         train_path="data/train.jsonl"
     )
+
