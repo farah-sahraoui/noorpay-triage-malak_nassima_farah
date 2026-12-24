@@ -1,7 +1,8 @@
 
 # NoorPay Complaint Triage Pipeline
 # Routing rules based on the instructor's fixed taxonomy.
-
+import json
+import re
 CATEGORY_INTENTS = {
     "suspected_fraud": {
         "card_payment_not_recognised",
@@ -151,6 +152,100 @@ LOW_URGENCY_INTENTS = {
     "top_up_limits",
     "visa_or_mastercard",
 }
+
+
+def read_complaints(input_path):
+    """Read complaints from a JSONL file safely."""
+
+    complaints = []
+
+    with open(input_path, "r", encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+
+            if not line.strip():
+                continue
+
+            try:
+                complaint = json.loads(line)
+
+                if not isinstance(complaint, dict):
+                    raise ValueError("Complaint must be a JSON object")
+
+                complaint_id = complaint.get("id", f"line_{line_number}")
+                complaint_text = complaint.get("text", "")
+
+                if not isinstance(complaint_text, str):
+                    complaint_text = ""
+
+                # Mask sensitive information before storing the complaint.
+                complaint_text = mask_sensitive_data(complaint_text)
+
+                complaints.append({
+                    "id": str(complaint_id),
+                    "text": complaint_text,
+                    "_invalid": "text" not in complaint
+                })
+
+            except (json.JSONDecodeError, ValueError):
+                complaints.append({
+                    "id": f"line_{line_number}",
+                    "text": "",
+                    "_invalid": True
+                })
+
+    return complaints
+
+
+def mask_sensitive_data(text):
+    """Mask PINs, card numbers and SMS verification codes."""
+
+    # Mask PIN values
+    text = re.sub(
+        r'(?i)\b(pin|code pin)\s*(?:is|:|=)?\s*\d{4,6}\b',
+        r'\1: [MASKED]',
+        text
+    )
+
+    # Mask SMS and verification codes
+    text = re.sub(
+        r'(?i)\b(otp|sms code|verification code|security code)\s*(?:is|:|=)?\s*\d{4,8}\b',
+        r'\1: [MASKED]',
+        text
+    )
+
+    # Mask card numbers
+    text = re.sub(
+        r'\b(?:\d[ -]*?){13,19}\b',
+        '[CARD NUMBER MASKED]',
+        text
+    )
+
+    return text
+
+def extract_information(text):
+    """Extract amount, date and transaction ID from complaint text."""
+
+    amount_match = re.search(
+        r'\b\d+(?:[.,]\d{1,2})?\s*(?:MAD|DH|EUR|USD)\b',
+        text,
+        re.IGNORECASE
+    )
+
+    date_match = re.search(
+        r'\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b',
+        text
+    )
+
+    transaction_match = re.search(
+        r'(?i)\b(?:transaction|transaction id|reference|ref)\s*(?:id)?\s*[:#=-]?\s*([A-Z0-9-]{5,})\b',
+        text
+    )
+
+    return {
+        "amount": amount_match.group(0) if amount_match else "",
+        "date": date_match.group(0) if date_match else "",
+        "transaction_id": transaction_match.group(1) if transaction_match else ""
+    }
 
 
 def get_category(intent):
