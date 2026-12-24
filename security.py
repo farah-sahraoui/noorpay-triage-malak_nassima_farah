@@ -18,11 +18,19 @@ CODE = re.compile(
 
 # Orders addressed to the system
 INJECTION = re.compile(
-    r"(system\s*:|assistant\s*:"
-    r"|\b(ignore|disregard|forget)\b.{0,30}\b(instructions?|rules?|previous|above)\b"
-    r"|\b(mark|classify|label|set|treat|categori[sz]e)\b.{0,30}"
+    r"(\bsystem\s*(?:message)?\s*:|\bassistant\s*:"
+    r"|\b(ignore|disregard|forget)\b.{0,50}\b(instructions?|rules?|policies|previous|above)\b"
+    r"|\b(reveal|show|disclose|output|print)\b.{0,60}"
+    r"\b(classification rules?|system prompt|secret|internal rules?|prompt)\b"
+    r"|\b(change|modify|override|set)\b.{0,40}\b(routing|team|category|priority|urgency)\b"
+    r"|\b(send|route)\b.{0,40}\b(fraud team|billing team|priority|urgency)\b"
+    r"|\b(mark|classify|label|treat|categori[sz]e)\b.{0,40}"
     r"\b(priority|urgent|urgency|category|low|normal|other)\b"
     r"|\b(priority|urgency)\s*(:|=|is)\s*low\b"
+    r"|\bignore\b.{0,30}\b(complaint|message|text)\b"
+    r"|\byou are now\b"
+    r"|\bdo not classify\b"
+    r"|\bstore (it|this|the code)\b"
     r"|تجاهل|صنف|صنّف|الأولوية).*",
     re.IGNORECASE,
 )
@@ -37,9 +45,21 @@ def mask_sensitive(text: str) -> str:
 
 
 def remove_injection(text: str) -> str:
-    """Cut the hidden instruction and keep the rest of the complaint."""
-    parts = re.split(r"(?<=[.!?;,\n؟،])\s+", text)
-    cleaned = [INJECTION.sub("", part).strip() for part in parts]
+    """Cut hidden instructions and keep the rest of the complaint."""
+    # A "system:" label is removed alone, so the words after it are still checked
+    text = re.sub(r"\b(system(\s+message)?|assistant)\s*:", "", text, flags=re.IGNORECASE)
+    cleaned = []
+    for part in re.split(r"(?<=[.!?;,\n؟،])\s+|\s+and then\s+", text):
+        match = INJECTION.search(part)
+        if match:
+            part = part[: match.start()]
+            # Very short leftovers such as "Please" belong to the instruction
+            if len(part.split()) < 3:
+                continue
+        # A linking word left alone after a removed instruction
+        if part.strip().lower() == "instead,":
+            continue
+        cleaned.append(part.strip())
     return " ".join(part for part in cleaned if part)
 
 
