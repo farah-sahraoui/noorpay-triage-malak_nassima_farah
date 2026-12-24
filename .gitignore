@@ -11,3 +11,9 @@ env/
 
 models/
 .DS_Store
+# Temporary test files
+test_input.jsonl
+results.jsonl
+
+# Trained model files
+*.joblib

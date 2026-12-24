@@ -1,47 +1,89 @@
 
-from triage import route_prediction, read_complaints, mask_sensitive_data
-from triage import extract_information
+import json
+
+from triage import route_prediction, read_complaints, process_complaints
+from security import sanitize_complaint
+from extraction import extract_fields
+
 
 # 1. Test routing
-tests = [
-    {"intent": "failed_transfer", "confidence": 0.95},
+print("TEST 1: Routing")
+
+fraud = route_prediction(
     {"intent": "lost_or_stolen_card", "confidence": 0.95},
-    {"intent": "age_limit", "confidence": 0.95},
-    {"intent": "unknown_intent", "confidence": 0.95},
-    {"intent": "failed_transfer", "confidence": 0.30},
-]
+    0.20
+)
 
-print("Testing routing:")
-for prediction in tests:
-    print(route_prediction(prediction, 0.60))
+assert fraud["category"] == "suspected_fraud"
+assert fraud["team"] == "fraud"
+assert fraud["urgency"] == "high"
+
+low_confidence = route_prediction(
+    {"intent": "failed_transfer", "confidence": 0.10},
+    0.20
+)
+
+assert low_confidence["needs_human"] is True
+
+print("Routing tests passed.")
 
 
-# 2. Test JSONL reader
-print("\nTesting JSONL reader:")
+# 2. Test security
+print("\nTEST 2: Security")
+
+result = sanitize_complaint(
+    "My PIN is 1234 and my SMS code is 654321"
+)
+
+assert "1234" not in result["text"]
+assert "654321" not in result["text"]
+assert result["sensitive_data_masked"] is True
+
+print("Security tests passed.")
+
+
+# 3. Test information extraction
+print("\nTEST 3: Extraction")
+
+fields = extract_fields(
+    "My transfer failed, amount 500 MAD on 12/12/2026, transaction ID TXN12345"
+)
+
+print(fields)
+
+
+# 4. Test JSONL reader
+print("\nTEST 4: JSONL Reader")
 
 complaints = read_complaints("test_input.jsonl")
 
-for complaint in complaints:
-    print(complaint)
+assert len(complaints) == 6
+
+print("JSONL reader test passed.")
 
 
-# 3. Test sensitive data masking
-print("\nTesting sensitive data masking:")
+# 5. Test complete pipeline
+print("\nTEST 5: Complete Pipeline")
 
-examples = [
-    "My PIN is 1234",
-    "My SMS code is 654321",
-    "My card number is 1234 5678 9012 3456"
-]
+process_complaints("test_input.jsonl", "results.jsonl")
 
-for example in examples:
-    print(mask_sensitive_data(example))
-print("\nTesting information extraction:")
+with open("results.jsonl", "r", encoding="utf-8") as file:
+    records = [json.loads(line) for line in file if line.strip()]
 
-examples = [
-    "My transfer failed, amount 500 MAD on 12/12/2026, transaction ID TXN12345",
-    "I have a problem with my account"
-]
+assert len(records) == 6
 
-for example in examples:
-    print(extract_information(example))
+required_fields = {
+    "id", "category", "urgency", "amount", "date",
+    "transaction_id", "team", "summary", "confidence",
+    "needs_human"
+}
+
+for record in records:
+    assert required_fields == set(record.keys())
+
+    if record["category"] == "suspected_fraud":
+        assert record["team"] == "fraud"
+        assert record["urgency"] == "high"
+
+print("Complete pipeline tests passed.")
+print("\nALL TESTS PASSED!")

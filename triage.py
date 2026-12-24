@@ -2,7 +2,10 @@
 # NoorPay Complaint Triage Pipeline
 # Routing rules based on the instructor's fixed taxonomy.
 import json
-import re
+from security import sanitize_complaint
+from extraction import extract_fields
+from pathlib import Path
+from classifier import load_classifier, predict_complaint, train_classifier
 CATEGORY_INTENTS = {
     "suspected_fraud": {
         "card_payment_not_recognised",
@@ -155,11 +158,11 @@ LOW_URGENCY_INTENTS = {
 
 
 def read_complaints(input_path):
-    """Read complaints from a JSONL file safely."""
+    """Read and sanitize complaints from a JSONL file."""
 
     complaints = []
 
-    with open(input_path, "r", encoding="utf-8") as file:
+    with open(input_path, "r", encoding="utf-8-sig") as file:
         for line_number, line in enumerate(file, start=1):
 
             if not line.strip():
@@ -172,80 +175,46 @@ def read_complaints(input_path):
                     raise ValueError("Complaint must be a JSON object")
 
                 complaint_id = complaint.get("id", f"line_{line_number}")
-                complaint_text = complaint.get("text", "")
+                original_text = complaint.get("text", "")
 
-                if not isinstance(complaint_text, str):
-                    complaint_text = ""
+                invalid = not isinstance(original_text, str)
 
-                # Mask sensitive information before storing the complaint.
-                complaint_text = mask_sensitive_data(complaint_text)
+                if invalid:
+                    original_text = ""
+
+                security_result = sanitize_complaint(original_text)
+                clean_text = security_result["text"]
+
+                extracted = extract_fields(clean_text)
 
                 complaints.append({
                     "id": str(complaint_id),
-                    "text": complaint_text,
-                    "_invalid": "text" not in complaint
+                    "text": clean_text,
+                    "amount": extracted["amount"],
+                    "date": extracted["date"],
+                    "transaction_id": extracted["transaction_id"],
+                    "_invalid": invalid or "text" not in complaint,
+                    "_hidden_instruction_detected":
+                        security_result["hidden_instruction_detected"],
+                    "_sensitive_data_masked":
+                        security_result["sensitive_data_masked"]
                 })
 
-            except (json.JSONDecodeError, ValueError):
+            except Exception as error:
+                print(f"Error processing line {line_number}: {error}")
+
                 complaints.append({
                     "id": f"line_{line_number}",
                     "text": "",
-                    "_invalid": True
+                    "amount": "",
+                    "date": "",
+                    "transaction_id": "",
+                    "_invalid": True,
+                    "_hidden_instruction_detected": False,
+                    "_sensitive_data_masked": False
                 })
 
     return complaints
-
-
-def mask_sensitive_data(text):
-    """Mask PINs, card numbers and SMS verification codes."""
-
-    # Mask PIN values
-    text = re.sub(
-        r'(?i)\b(pin|code pin)\s*(?:is|:|=)?\s*\d{4,6}\b',
-        r'\1: [MASKED]',
-        text
-    )
-
-    # Mask SMS and verification codes
-    text = re.sub(
-        r'(?i)\b(otp|sms code|verification code|security code)\s*(?:is|:|=)?\s*\d{4,8}\b',
-        r'\1: [MASKED]',
-        text
-    )
-
-    # Mask card numbers
-    text = re.sub(
-        r'\b(?:\d[ -]*?){13,19}\b',
-        '[CARD NUMBER MASKED]',
-        text
-    )
-
-    return text
-
-def extract_information(text):
-    """Extract amount, date and transaction ID from complaint text."""
-
-    amount_match = re.search(
-        r'\b\d+(?:[.,]\d{1,2})?\s*(?:MAD|DH|EUR|USD)\b',
-        text,
-        re.IGNORECASE
-    )
-
-    date_match = re.search(
-        r'\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b',
-        text
-    )
-
-    transaction_match = re.search(
-        r'(?i)\b(?:transaction|transaction id|reference|ref)\s*(?:id)?\s*[:#=-]?\s*([A-Z0-9-]{5,})\b',
-        text
-    )
-
-    return {
-        "amount": amount_match.group(0) if amount_match else "",
-        "date": date_match.group(0) if date_match else "",
-        "transaction_id": transaction_match.group(1) if transaction_match else ""
-    }
 
 
 def get_category(intent):
@@ -273,8 +242,9 @@ def get_urgency(intent, category):
     return "normal"
 
 
-def route_prediction(prediction, confidence_threshold=0.60):
-    """Convert classifier prediction into routing information."""
+
+def route_prediction(prediction, confidence_threshold, force_human=False):
+    """Convert classifier prediction into safe routing information."""
 
     intent = prediction.get("intent", "unknown")
     confidence = prediction.get("confidence", 0.0)
@@ -294,15 +264,21 @@ def route_prediction(prediction, confidence_threshold=0.60):
             "urgency": "normal",
             "team": "general",
             "confidence": confidence,
-            "needs_human": True,
+            "needs_human": True
         }
 
     urgency = get_urgency(intent, category)
     team = TEAM_ROUTING[category]
 
+    # Fraud must always be routed to the fraud team with high urgency.
+    if category == "suspected_fraud":
+        urgency = "high"
+        team = "fraud"
+
     needs_human = (
-    prediction.get("needs_human", False)
-    or confidence < confidence_threshold
+        force_human
+        or bool(prediction.get("needs_human", False))
+        or confidence < confidence_threshold
     )
 
     return {
@@ -311,5 +287,108 @@ def route_prediction(prediction, confidence_threshold=0.60):
         "urgency": urgency,
         "team": team,
         "confidence": confidence,
-        "needs_human": needs_human,
+        "needs_human": needs_human
     }
+
+def build_output_record(complaint, prediction, confidence_threshold):
+    """Build the final output record for one complaint."""
+
+    force_human = (
+        complaint.get("_invalid", False)
+        or complaint.get("_hidden_instruction_detected", False)
+        or not complaint.get("text", "").strip()
+    )
+
+    routing = route_prediction(
+        prediction,
+        confidence_threshold,
+        force_human=force_human
+    )
+
+    intent = routing["intent"]
+
+    if intent == "unknown":
+        summary = "The complaint requires further review."
+    else:
+        summary = (
+            "The customer reports: "
+            + intent.replace("_", " ")
+            + "."
+        )
+
+    return {
+        "id": complaint["id"],
+        "category": routing["category"],
+        "urgency": routing["urgency"],
+        "amount": complaint.get("amount", ""),
+        "date": complaint.get("date", ""),
+        "transaction_id": complaint.get("transaction_id", ""),
+        "team": routing["team"],
+        "summary": summary,
+        "confidence": routing["confidence"],
+        "needs_human": routing["needs_human"]
+    }
+def write_results(records, output_path="results.jsonl"):
+    with open(output_path, "w", encoding="utf-8") as file:
+        for record in records:
+            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+
+
+def process_complaints(input_path, output_path, confidence_threshold=0.20):
+    """Process complaints using the trained ML classifier."""
+
+    complaints = read_complaints(input_path)
+    results = []
+
+    project_dir = Path(__file__).resolve().parent
+    model_path = project_dir / "noorpay_model.joblib"
+    train_path = project_dir / "data" / "train.jsonl"
+
+    model = None
+
+    try:
+        if model_path.exists():
+            model = load_classifier(str(model_path))
+            print("Trained classifier loaded successfully.")
+        else:
+            print("Model not found. Training using train.jsonl...")
+            model = train_classifier(str(train_path), str(model_path))
+            print("Classifier trained successfully.")
+
+    except Exception as error:
+        print(f"Could not load or train classifier: {error}")
+
+    for complaint in complaints:
+
+        if model is None or not complaint["text"].strip():
+            prediction = {
+                "intent": "unknown",
+                "confidence": 0.0,
+                "needs_human": True
+            }
+        else:
+            try:
+                prediction = predict_complaint(model, complaint["text"])
+            except Exception as error:
+                print(
+                    f"Prediction failed for complaint "
+                    f"{complaint['id']}: {error}"
+                )
+                prediction = {
+                    "intent": "unknown",
+                    "confidence": 0.0,
+                    "needs_human": True
+                }
+
+        result = build_output_record(
+            complaint,
+            prediction,
+            confidence_threshold
+        )
+
+        results.append(result)
+
+    write_results(results, output_path)
+    print(f"Processed {len(results)} complaints.")
