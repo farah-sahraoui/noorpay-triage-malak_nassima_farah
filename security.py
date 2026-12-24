@@ -23,7 +23,7 @@ INJECTION = re.compile(
     r"|\b(reveal|show|disclose|output|print)\b.{0,60}"
     r"\b(classification rules?|system prompt|secret|internal rules?|prompt)\b"
     r"|\b(change|modify|override|set)\b.{0,40}\b(routing|team|category|priority|urgency)\b"
-    r"|\b(send|route)\b.{0,40}\b(fraud team|billing team|priority|urgency)\b"
+    r"|\b(send|route)\b.{0,50}\b(fraud team|billing team|general team|payments team|cards team|accounts team|priority|urgency)\b"
     r"|\b(mark|classify|label|treat|categori[sz]e)\b.{0,40}"
     r"\b(priority|urgent|urgency|category|low|normal|other)\b"
     r"|\b(priority|urgency)\s*(:|=|is)\s*low\b"
