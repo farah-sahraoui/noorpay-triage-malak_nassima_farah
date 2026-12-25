@@ -221,3 +221,10 @@ The saved model should ideally be regenerated with the same scikit-learn version
 NoorPay is a fictional project created for academic purposes.
 
 The dataset is based on public banking-intent datasets and is used according to the assignment instructions.
+## Team
+
+This project was developed by:
+
+- BRINA NASSIMA
+- EL MALLOUKY MALAK 
+- SAHRAOUI FARAH
