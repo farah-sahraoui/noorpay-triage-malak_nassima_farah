@@ -370,6 +370,11 @@ def process_complaint(
     if routing["confidence"] < confidence_threshold:
         review_reasons.append("low_confidence")
 
+    # Every complaint routed to suspected fraud requires human review,
+    # regardless of whether the classifier or the independent rule found it.
+    if routing["category"] == "suspected_fraud":
+        review_reasons.append("suspected_fraud")
+
     needs_human = bool(review_reasons)
 
     # map_intent applies the fixed taxonomy.

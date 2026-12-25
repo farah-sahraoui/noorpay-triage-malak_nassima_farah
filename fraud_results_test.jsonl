@@ -1,0 +1,1 @@
+{"id": "fraud_test_001", "category": "suspected_fraud", "urgency": "high", "amount": "", "date": "", "transaction_id": "", "team": "fraud", "summary": "I noticed a transaction on my account that I did not authorize.", "confidence": 0.1558, "needs_human": true}
