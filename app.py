@@ -1306,6 +1306,8 @@ elif selected_page == "Fraud & Security":
         )
 
 
+
+
 # ============================================================
 # PAGE 6: MODEL PERFORMANCE
 # ============================================================
@@ -1314,126 +1316,173 @@ elif selected_page == "Model Performance":
 
     page_header(
         "Model Performance",
-        "Formal evaluation metrics are shown only when an evaluation artifact is available.",
+        "Evaluation results measured on the held-out development dataset.",
     )
 
-    st.warning(
-        "Formal evaluation results are not available as a dashboard artifact. "
-        "Accuracy, precision, recall, macro F1, language comparisons, and a "
-        "confusion matrix are not displayed because this project currently does "
-        "not save structured evaluation output. Operational confidence is not accuracy."
-    )
+    EVALUATION_FILE = PROJECT_DIR / "evaluation_results.json"
 
-    if df.empty:
-        st.warning("Process complaints first to display classification analytics.")
+    if not EVALUATION_FILE.exists():
+        st.error(
+            "Evaluation results are missing. "
+            "Run evaluate.py to generate evaluation_results.json."
+        )
 
     else:
-        confidence_values = df["confidence_numeric"].dropna()
+        try:
+            with EVALUATION_FILE.open("r", encoding="utf-8") as file:
+                evaluation = json.load(file)
 
-        col1, col2, col3 = st.columns(3)
+            overall = evaluation.get("overall", {})
+            info = evaluation.get("evaluation_info", {})
 
-        with col1:
-            average_confidence = (
-                f"{confidence_values.mean():.2%}"
-                if not confidence_values.empty
-                else "N/A"
-            )
-            kpi_card("Average confidence", average_confidence)
-
-        with col2:
-            kpi_card("Processed records", len(df))
-
-        with col3:
-            review_percentage = (
-                f"{df['needs_human'].mean() * 100:.1f}%"
-                if len(df) > 0
-                else "N/A"
-            )
-            kpi_card("Human review rate", review_percentage)
-
-        st.markdown('<div class="section-title">Operational triage diagnostics</div>', unsafe_allow_html=True)
-        st.caption("These charts summarize dashboard complaint records; they are not test-set performance metrics.")
-
-        render_confidence_histogram(confidence_values)
-
-        chart_col1, chart_col2 = st.columns(2)
-
-        with chart_col1:
-            render_count_chart(
-                complaint_counts(df, "category"),
-                "Classification by category",
-                "Category",
-                highlights=("suspected_fraud",),
+            # Overall model performance
+            st.markdown(
+                '<div class="section-title">Overall model performance</div>',
+                unsafe_allow_html=True,
             )
 
-        with chart_col2:
-            render_count_chart(
-                complaint_counts(df, "team"),
-                "Classification by assigned team",
-                "Assigned team",
-                highlights=("fraud",),
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric("Category accuracy", f"{overall.get('accuracy', 0):.2%}")
+
+            with col2:
+                st.metric("Macro F1", f"{overall.get('macro_f1', 0):.2%}")
+
+            with col3:
+                st.metric("Fraud recall", f"{overall.get('fraud_recall', 0):.2%}")
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric("Macro precision", f"{overall.get('macro_precision', 0):.2%}")
+
+            with col2:
+                st.metric("Macro recall", f"{overall.get('macro_recall', 0):.2%}")
+
+            with col3:
+                st.metric("Weighted F1", f"{overall.get('weighted_f1', 0):.2%}")
+
+            st.caption(
+                f"Dataset: {info.get('dataset', 'data/dev.jsonl')} | "
+                f"Evaluation examples: {overall.get('samples', info.get('total_examples', 0))} | "
+                f"Model: {info.get('model', 'NoorPay classifier')}"
             )
 
-        st.markdown('<div class="section-title">Confidence by category</div>', unsafe_allow_html=True)
-
-        if not confidence_values.empty:
-            confidence_by_category = (
-                df.groupby("category")["confidence_numeric"]
-                .mean()
-                .dropna()
+            # Per-category results
+            st.markdown(
+                '<div class="section-title">Per-category performance</div>',
+                unsafe_allow_html=True,
             )
 
-            if not confidence_by_category.empty:
-                confidence_chart = (
-                    alt.Chart(
-                        confidence_by_category.rename("mean_confidence")
-                        .reset_index()
-                        .rename(columns={"category": "label"})
-                    )
-                    .mark_bar(color="#1F5940", cornerRadiusEnd=3, height=19)
-                    .encode(
-                        x=alt.X(
-                            "mean_confidence:Q",
-                            title="Mean classification confidence",
-                            scale=alt.Scale(domain=[0, 1]),
-                            axis=alt.Axis(format=".0%", grid=True),
-                        ),
-                        y=alt.Y(
-                            "label:N",
-                            title="Category",
-                            sort=alt.SortField(
-                                field="mean_confidence", order="descending"
-                            ),
-                        ),
-                        tooltip=[
-                            alt.Tooltip("label:N", title="Category"),
-                            alt.Tooltip(
-                                "mean_confidence:Q",
-                                title="Mean confidence",
-                                format=".1%",
-                            ),
-                        ],
-                    )
-                    .properties(
-                        title="Mean confidence by category",
-                        height=max(150, min(36 * len(confidence_by_category), 360)),
-                    )
-                    .configure(background="#FFFFFF")
-                    .configure_view(fill="#FFFFFF", stroke="#E2E8E1")
-                    .configure_axis(
-                        labelColor="#718078",
-                        titleColor="#183629",
-                        labelFontSize=11,
-                        titleFontSize=12,
-                        labelLimit=170,
-                        labelPadding=6,
-                        titlePadding=10,
-                        gridColor="#EEF1ED",
-                        domainColor="#D9E1D9",
-                    )
-                    .configure_title(color="#183629", fontSize=14, anchor="start", offset=10)
+            category_results = overall.get("per_category", {})
+
+            if category_results:
+                category_rows = []
+
+                for category, metrics in category_results.items():
+                    category_rows.append({
+                        "Category": category.replace("_", " ").title(),
+                        "Precision": metrics.get("precision", 0),
+                        "Recall": metrics.get("recall", 0),
+                        "F1 Score": metrics.get("f1", 0),
+                        "Support": metrics.get("support", 0),
+                    })
+
+                category_df = pd.DataFrame(category_rows)
+
+                st.dataframe(
+                    category_df.style.format({
+                        "Precision": "{:.2%}",
+                        "Recall": "{:.2%}",
+                        "F1 Score": "{:.2%}",
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
                 )
-                st.altair_chart(confidence_chart, use_container_width=True)
+
+            # Language results
+            st.markdown(
+                '<div class="section-title">English vs Darija performance</div>',
+                unsafe_allow_html=True,
+            )
+
+            language_results = evaluation.get("by_language", {})
+
+            if language_results:
+                language_rows = []
+
+                for language, metrics in language_results.items():
+                    language_rows.append({
+                        "Language": language.upper(),
+                        "Examples": metrics.get(
+                            "samples", metrics.get("examples", 0)
+                        ),
+                        "Accuracy": metrics.get("accuracy", 0),
+                        "Precision": metrics.get(
+                            "macro_precision", metrics.get("precision", 0)
+                        ),
+                        "Recall": metrics.get(
+                            "macro_recall", metrics.get("recall", 0)
+                        ),
+                        "Macro F1": metrics.get("macro_f1", 0),
+                        "Fraud Recall": metrics.get("fraud_recall", 0),
+                    })
+
+                language_df = pd.DataFrame(language_rows)
+
+                st.dataframe(
+                    language_df.style.format({
+                        "Accuracy": "{:.2%}",
+                        "Precision": "{:.2%}",
+                        "Recall": "{:.2%}",
+                        "Macro F1": "{:.2%}",
+                        "Fraud Recall": "{:.2%}",
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.warning(
+                    "Language-specific results were not found in the JSON artifact."
+                )
+
+            # Confusion matrix
+            st.markdown(
+                '<div class="section-title">Confusion matrix</div>',
+                unsafe_allow_html=True,
+            )
+
+            confusion = evaluation.get("confusion_matrix", {})
+
+            labels = confusion.get("labels", [])
+            matrix = confusion.get("actual_rows_predicted_columns", [])
+
+            if labels and matrix:
+                confusion_df = pd.DataFrame(
+                    matrix,
+                    index=labels,
+                    columns=labels,
+                )
+
+                confusion_df.index.name = "Actual"
+                confusion_df.columns.name = "Predicted"
+
+                st.dataframe(
+                    confusion_df,
+                    use_container_width=True,
+                )
+            else:
+                st.warning("The confusion matrix is empty or unavailable.")
+
+            st.caption(
+                "These metrics are calculated on the development dataset. "
+                "Operational confidence scores are not accuracy measurements."
+            )
+
+        except Exception as error:
+            st.error(f"Could not load evaluation results: {error}")
+
 
 
 
