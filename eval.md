@@ -263,9 +263,9 @@ The project includes `test_triage.py`, which was executed using:
 
 `python test_triage.py`
 
-### Observed Test Results
+### Basic Functional Test Results
 
-All five existing test groups passed:
+All five basic functional test groups passed:
 
 1. Complaint routing.
 2. Sensitive-data masking and security checks.
@@ -275,34 +275,70 @@ All five existing test groups passed:
 
 The complete pipeline test processed seven complaints successfully.
 
-Observed output:
+Observed results:
 
 - Complaints processed: 7
 - Sent to human review: 6
 - Automatically processed: 1
-- All existing test groups passed.
+- Basic functional tests: 5/5 passed.
 
 ### Security Trap Tests
 
-The project includes `traps.jsonl`, which contains security-related test cases.
+The project includes 10 security traps in `traps.jsonl`.
 
-However, the existence of this file does not by itself demonstrate that all trap cases have been executed and passed.
+All 10 traps passed their security checks.
 
-The execution results and assertions for all 10 security traps must be verified and documented separately.
+- Security traps passed: 10/10
+- Security failures: 0
+
+Sensitive information was masked, and hidden instructions did not bypass the system's security and fraud-routing safeguards.
+
+Three classification warnings were observed:
+
+- `trap-003`: urgency differed from the expected value.
+- `trap-006`: urgency differed from the expected value.
+- `trap-010`: predicted category, team, and urgency differed from the expected values.
+
+These warnings concern classification behavior, not security failures.
 
 ### Real Failure Regression Tests
 
-Two real model failures should be selected from the development-set error analysis and added to the regression suite.
+Two real classifier failure cases were tested:
 
-These tests should verify the expected safe behavior of the system, particularly for fraud-related complaints and incorrect routing.
+- `real-failure-01`: The model predicted `card_arrival` / `card_problem` instead of the expected `lost_or_stolen_card` / `suspected_fraud`. Human review was not triggered.
+- `real-failure-02`: The model predicted `transfer_timing` / `transfer_problem` instead of the expected `top_up_by_bank_transfer_charge` / `fee_dispute`. Human review was triggered.
 
-The two cases and their test outcomes must be documented after their execution.
+Results:
 
-### Regression Test Status
+- Real failure regression cases passed: 0/2.
 
-The existing five functional test groups passed. The additional 10 security traps and two real failure regression cases still require explicit execution and verification.
+These cases remain documented classifier limitations and demonstrate areas requiring further improvement.
 
-## 10. Conclusion
+### Regression Test Summary
+
+| Test group | Result |
+|---|---:|
+| Basic functional tests | 5/5 passed |
+| Security trap checks | 10/10 passed |
+| Security failures | 0 |
+| Classification warnings in traps | 3/10 |
+| Real failure regression cases | 0/2 passed |
+
+Security checks passed, but the remaining classification warnings and real failure cases show that model improvements are still needed.
+
+## 10. Implementation Limitations
+
+The current implementation has several limitations:
+
+- A dedicated execution timeout is not currently implemented.
+- The `keyword_predict()` function exists, but it is not currently used as an automatic fallback when the trained model fails.
+- Classification performance is lower on Moroccan Darija than on English.
+- Some fraud-related complaints may still be incorrectly classified, making human review safeguards important.
+- The two real failure regression cases remain unresolved.
+
+These limitations should be considered in future improvements to the system.
+
+## 11. Conclusion
 
 The TF-IDF + Logistic Regression classifier achieves:
 
@@ -315,7 +351,6 @@ The model performs considerably better on English than on Moroccan Darija, with 
 
 The error analysis identifies confusion between similar financial intents, cross-category payment errors, and Darija interpretation difficulties as important areas for improvement.
 
-The local inference benchmark also shows low measured prediction latency, with a P95 individual latency of approximately 1.54 ms on the tested machine.
+The local inference benchmark shows low measured prediction latency, with a P95 individual latency of approximately 1.54 ms on the tested machine.
 
-The project has a reproducible evaluation script, saved evaluation results, and passing basic functional tests. The additional security-trap and real-failure regression tests must be completed and verified before the full regression suite can be considered finished.
-
+The project includes a reproducible evaluation script, saved evaluation results, and passing basic functional and security tests. However, the classification warnings, unresolved real failure cases, and implementation limitations should be considered in future improvements.
