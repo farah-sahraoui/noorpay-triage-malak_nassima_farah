@@ -2,7 +2,7 @@
 
 ## 1. Project objective
 
-The objective of NoorPay is to automatically classify customer complaints, assign an urgency level, route each complaint to the correct support team and send uncertain cases to human review.
+The objective of NoorPay is to automatically classify customer complaints, assign urgency, route complaints to the correct support team and send uncertain cases to human review.
 
 The system supports six categories:
 
@@ -13,7 +13,9 @@ The system supports six categories:
 - `suspected_fraud`
 - `other`
 
-The most important safety rule is that every suspected fraud complaint must be routed to the `fraud` team with `high` urgency.
+The main safety rule is:
+
+` suspected_fraud -> team = fraud and urgency = high `
 
 ## 2. Dataset exploration
 
@@ -21,122 +23,138 @@ The training dataset contains 12,434 complaints and the development dataset cont
 
 The training set contains 9,598 English messages and 2,836 Darija messages. The development set contains 300 English messages and 301 Darija messages.
 
-The dataset is imbalanced. `card_problem` and `transfer_problem` are the largest categories, while `suspected_fraud` represents a smaller part of the data. Therefore, macro F1 and fraud recall are more informative than accuracy alone.
+The dataset is imbalanced. `card_problem` and `transfer_problem` are the largest categories, while `suspected_fraud` is smaller. Therefore, macro F1 and fraud recall are more informative than accuracy alone.
 
-Darija messages are generally shorter and contain Arabic script, French loanwords and spelling variations. English keyword rules are therefore not sufficient for Darija. Character and word TF-IDF features provide better coverage.
+Darija messages are shorter on average and contain Arabic script, French loanwords and spelling variations. A keyword-only method is therefore less reliable for Darija. TF-IDF features provide better coverage.
 
-Five questionable training labels were identified. They were documented in `data.md` without modifying the original dataset.
+Five questionable labels were identified in the training data and documented in `data.md`. The original dataset was not modified.
 
-## 3. Security and privacy
+## 3. System architecture
 
-The security module was implemented in `security.py`.
+The system is implemented as a local batch-processing pipeline.
+
+The main stages are:
+
+1. Read and validate JSONL complaints.
+2. Mask sensitive information.
+3. Detect hidden instructions.
+4. Extract amounts, dates and transaction IDs.
+5. Classify the complaint.
+6. Map the predicted intent to a required category.
+7. Assign urgency and destination team.
+8. Apply the fraud safety rule.
+9. Decide whether human review is required.
+10. Write `results.jsonl`.
+11. Write the optional `review_queue.jsonl`.
+
+The classifier predicts one of the 77 detailed intents. These intents are mapped to the six required categories using the fixed taxonomy.
+
+## 4. Security and privacy
+
+The security module is implemented in `security.py`.
 
 It provides:
 
-- masking of card numbers;
-- masking of PINs;
-- masking of SMS and verification codes;
-- detection of hidden instructions;
+- card-number masking;
+- PIN masking;
+- SMS and verification-code masking;
+- hidden-instruction detection;
 - removal of hidden instructions before classification.
 
-Complaint text is treated as untrusted data. Instructions inside a complaint cannot modify the classification policy, urgency or routing team.
+Complaint text is treated as untrusted data. An instruction inside a complaint cannot modify the classification policy, urgency or routing team.
 
-The security tests confirm that sensitive values are not present in the sanitized complaint text.
+Sensitive values are masked before they are stored in output files or logs. Security tests confirm that card numbers, PINs and verification codes are not exposed in sanitized complaint text.
 
-The ten adversarial cases are stored in `traps.jsonl`. They test hidden instructions, sensitive data exposure and fraud-priority manipulation.
+Ten adversarial test cases are stored in `traps.jsonl`. They test hidden instructions, sensitive-data exposure and attempts to manipulate fraud priority.
 
-## 4. Classification methods
+## 5. Classification methods
 
-Two methods were evaluated.
+Two methods were implemented and evaluated.
 
-### Keyword baseline
+### 5.1 Keyword baseline
 
-The keyword baseline is simple and explainable, but it has difficulty handling context, spelling variations and Darija expressions.
+The keyword baseline is simple, transparent and fast. However, it has difficulty understanding context, spelling variations and Darija expressions.
 
-Its overall macro F1 on the development set was:
+Results on the development set:
 
-- Macro F1: 0.3588
-- English Macro F1: 0.3626
-- Darija Macro F1: 0.3455
-- Fraud recall: 0.1702
+- Macro F1: `0.3588`
+- English Macro F1: `0.3626`
+- Darija Macro F1: `0.3455`
+- Fraud recall: `0.1702`
 
-### TF-IDF and Logistic Regression
+### 5.2 TF-IDF and Logistic Regression
 
-The proposed classifier uses TF-IDF features and Logistic Regression. It predicts one of the 77 detailed intents, which are then mapped to the six required categories.
+The proposed method uses TF-IDF features and Logistic Regression. It predicts the detailed intent and then maps it to the required category.
 
-Its results on the development set were:
+Results on the development set:
 
-- Macro F1: 0.8705
-- English Macro F1: 0.9549
-- Darija Macro F1: 0.7868
-- Fraud recall: 0.8298
-- Urgency accuracy: 0.8918
-- Category accuracy: approximately 0.88
+- Macro F1: `0.8705`
+- English Macro F1: `0.9549`
+- Darija Macro F1: `0.7868`
+- Fraud recall: `0.8298`
+- Urgency accuracy: `0.8918`
+- Category accuracy: approximately `0.88`
 
-The machine-learning model clearly outperformed the keyword baseline.
+The TF-IDF and Logistic Regression model significantly outperformed the keyword baseline.
 
-## 5. Confidence threshold
+## 6. Confidence threshold
 
-The confidence threshold was tuned using only the training dataset and an internal validation split. The development set was not used for threshold tuning.
+The confidence threshold was tuned using only the training dataset with an internal validation split. The development set was not used for threshold tuning.
 
-A threshold of 0.20 was selected as a provisional compromise between automatic coverage and prediction quality.
+A threshold of `0.20` was selected as a practical compromise between automation and human review.
 
-At this threshold, the validation experiment showed:
+At this threshold, the internal validation experiment reported:
 
-- accepted category accuracy: 98.03%;
-- accepted intent accuracy: 94.51%;
-- human-review rate: 42.82%.
+- accepted category accuracy: `98.03%`;
+- accepted intent accuracy: `94.51%`;
+- human-review rate: `42.82%`.
 
-The threshold alone is not sufficient for fraud protection, so explicit fraud rules are also required.
+The confidence threshold alone is not sufficient for fraud protection. Explicit fraud rules are therefore applied independently.
 
-## 6. Pipeline architecture
+## 7. Fraud safety and human review
 
-The pipeline performs the following steps:
+The pipeline applies a deterministic fraud rule. Suspected fraud complaints are routed to the fraud team with high urgency.
 
-1. reads and validates JSONL input;
-2. masks sensitive information;
-3. detects hidden instructions;
-4. extracts amounts, dates and transaction IDs;
-5. classifies the complaint;
-6. maps the intent to a category, urgency and team;
-7. applies fraud safety rules;
-8. decides whether human review is required;
-9. writes `results.jsonl`;
-10. writes the optional `review_queue.jsonl`.
+Low-confidence predictions, classifier failures, invalid input and hidden instructions can trigger human review.
 
-## 7. Limitations
+The system generates one result for every input complaint. The required output format is preserved in `results.jsonl`. The optional `review_queue.jsonl` contains complaints requiring additional attention.
 
-The model performs much better in English than in Darija.
+## 8. Evaluation and testing
 
-The fraud recall is not perfect. Some fraud complaints are classified as ordinary card or account complaints, especially when the Darija wording is ambiguous. This demonstrates why the fraud safeguard and human-review mechanism are necessary.
+The project includes tests for:
 
-The final pipeline test also requires the output schema to contain exactly the mandatory fields specified by the assignment. Additional diagnostic information should remain in the optional review queue and should not change the required `results.jsonl` format.
+- routing;
+- fraud urgency;
+- security masking;
+- information extraction;
+- JSONL reading;
+- complete pipeline processing.
 
-## 8. Contributions
+The complete test command is `python test_triage.py`.
 
-Nassima contributed to:
+The final result was `ALL TESTS PASSED!`.
 
-- dataset exploration;
-- category and language distribution analysis;
-- identification of questionable labels;
-- English/Darija comparison;
-- creation of the ten adversarial traps;
-- sensitive-data masking;
-- hidden-instruction detection;
-- security testing.
+The ten adversarial traps were also processed through the complete pipeline. Sensitive data was masked and fraud-priority instructions did not override the fraud rule.
 
-Farah contributed to the main triage pipeline, routing, fraud rules and integration.
+## 9. Limitations
 
-Malak contributed to the keyword baseline, TF-IDF classifier, threshold tuning and evaluation.
+The model performs better in English than in Darija:
 
-## 9. Conclusion
+- English Macro F1: `0.9549`
+- Darija Macro F1: `0.7868`
 
-The TF-IDF and Logistic Regression approach significantly outperformed the keyword baseline. The system provides a practical local solution with privacy protection, fraud routing and human oversight.
+Fraud recall is not perfect. Some fraud complaints are classified as ordinary card or account complaints, especially when the wording is short or ambiguous.
 
-Before final submission, the team must:
+This limitation is important because fraud false negatives are more costly than ordinary classification errors. The system therefore combines model predictions with explicit fraud rules and human review.
 
-- fix the mandatory `results.jsonl` schema;
-- rerun `test_triage.py`;
-- validate the ten traps through the complete pipeline;
-- finalize `README.md` and `report.md`;
-- retrain the saved model with the same scikit-learn version used for evaluation.
+The saved model should ideally be regenerated with the same scikit-learn version used during final evaluation to avoid model-version warnings.
+
+
+
+## 10. Conclusion
+
+The NoorPay system provides a local and privacy-aware complaint-triage solution.
+
+The TF-IDF and Logistic Regression model significantly outperformed the keyword baseline. The complete pipeline validates inputs, protects sensitive information, classifies complaints, routes them to the correct teams and escalates uncertain cases to human reviewers.
+
+The main future improvement is to increase fraud recall, especially for ambiguous Darija complaints, while preserving the mandatory fraud-routing rule.
