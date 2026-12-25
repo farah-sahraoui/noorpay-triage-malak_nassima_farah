@@ -397,22 +397,78 @@ def process_complaint(
             complaint.get("_hidden_instruction_detected", False),
     }
 
+# --------------------------------------------------
+# 6. WRITE JSONL FILES
+# --------------------------------------------------
 
 # --------------------------------------------------
 # 6. WRITE JSONL FILES
 # --------------------------------------------------
 
-def write_jsonl(records, output_path):
+def write_jsonl(records, output_path, required_fields_only=False):
+    """Write records to a JSONL file."""
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, "w", encoding="utf-8") as file:
+    required_fields = [
+        "id",
+        "category",
+        "urgency",
+        "amount",
+        "date",
+        "transaction_id",
+        "team",
+        "summary",
+        "confidence",
+        "needs_human"
+    ]
 
+    with open(output_path, "w", encoding="utf-8") as file:
         for record in records:
+
+            if required_fields_only:
+                record = {
+                    field: record.get(field, "")
+                    for field in required_fields
+                }
+
             file.write(
                 json.dumps(record, ensure_ascii=False) + "\n"
             )
+
+def write_results(records, output_path="results.jsonl"):
+    """Write only the 10 mandatory output fields."""
+
+    output_fields = [
+        "id",
+        "category",
+        "urgency",
+        "amount",
+        "date",
+        "transaction_id",
+        "team",
+        "summary",
+        "confidence",
+        "needs_human"
+    ]
+
+
+    with open(output_path, "w", encoding="utf-8") as file:
+
+        for record in records:
+
+            file.write(
+                json.dumps(record, ensure_ascii=False) + "\n"
+            )
+
+            clean_record = {
+                field: record.get(field, "")
+                for field in output_fields
+            }
+            file.write(json.dumps(clean_record, ensure_ascii=False) + "\n")
+
+
 
 
 # --------------------------------------------------
@@ -496,7 +552,7 @@ def run_pipeline(
             review_queue.append(result)
 
     # Save all complaint results.
-    write_jsonl(results, output_path)
+    write_jsonl(results, output_path, required_fields_only=True)
 
     # Save only complaints requiring human attention.
     write_jsonl(review_queue, review_path)
