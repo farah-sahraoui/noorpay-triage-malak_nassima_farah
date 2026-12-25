@@ -55,9 +55,9 @@ print(fields)
 # 4. Test JSONL reader
 print("\nTEST 4: JSONL Reader")
 
-complaints = read_complaints("test_input.jsonl")
+complaints = read_complaints("test_batch.jsonl")
 
-assert len(complaints) == 6
+assert len(complaints) == 7
 
 print("JSONL reader test passed.")
 
@@ -65,12 +65,12 @@ print("JSONL reader test passed.")
 # 5. Test complete pipeline
 print("\nTEST 5: Complete Pipeline")
 
-process_complaints("test_input.jsonl", "results.jsonl")
+process_complaints("test_batch.jsonl", "results.jsonl")
 
 with open("results.jsonl", "r", encoding="utf-8") as file:
     records = [json.loads(line) for line in file if line.strip()]
 
-assert len(records) == 6
+assert len(records) == 7
 
 required_fields = {
     "id", "category", "urgency", "amount", "date",
