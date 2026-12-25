@@ -221,5 +221,229 @@
                 65
             ]
         ]
+    },
+    "error_analysis": {
+        "total_intent_errors": 137,
+        "saved_examples": 20,
+        "error_counts": {
+            "category_misclassification": 73,
+            "intent_misclassification": 64
+        },
+        "examples": [
+            {
+                "example_number": 10,
+                "text": "I can't add any more money.",
+                "language": "en",
+                "true_intent": "top_up_failed",
+                "predicted_intent": "supported_cards_and_currencies",
+                "true_category": "transfer_problem",
+                "predicted_category": "other",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 19,
+                "text": "شحال ديال الوقت باش تدوز الدفعة؟",
+                "language": "darija",
+                "true_intent": "pending_card_payment",
+                "predicted_intent": "transfer_timing",
+                "true_category": "card_problem",
+                "predicted_category": "transfer_problem",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 21,
+                "text": "There is a payment showing on my app that I didn't do. Will you please cancel this payment and refund my money ?",
+                "language": "en",
+                "true_intent": "direct_debit_payment_not_recognised",
+                "predicted_intent": "card_payment_not_recognised",
+                "true_category": "suspected_fraud",
+                "predicted_category": "suspected_fraud",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 23,
+                "text": "Can you tell me the status of my new card?",
+                "language": "en",
+                "true_intent": "lost_or_stolen_card",
+                "predicted_intent": "card_arrival",
+                "true_category": "suspected_fraud",
+                "predicted_category": "card_problem",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 31,
+                "text": "واش كاتفرضوا رسوم على البطاقات المادية؟",
+                "language": "darija",
+                "true_intent": "order_physical_card",
+                "predicted_intent": "card_payment_fee_charged",
+                "true_category": "card_problem",
+                "predicted_category": "fee_dispute",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 34,
+                "text": "قيمة التحويل لدفع بطاقتي مصحيحاش.",
+                "language": "darija",
+                "true_intent": "card_payment_wrong_exchange_rate",
+                "predicted_intent": "card_swallowed",
+                "true_category": "fee_dispute",
+                "predicted_category": "card_problem",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 36,
+                "text": "سلام، أنا كانشري واحد دار و كانحاول ناخد الرهن العقاري ديالي. فقما فحصت، كايطلعولي رسالة خطأ. واش كاين شي طريقة تقدر تساعدني ننتقل هاد المال؟ شكرا!",
+                "language": "darija",
+                "true_intent": "failed_transfer",
+                "predicted_intent": "top_up_by_cash_or_cheque",
+                "true_category": "transfer_problem",
+                "predicted_category": "transfer_problem",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 39,
+                "text": "Do you charge anything for topping up?",
+                "language": "en",
+                "true_intent": "top_up_by_bank_transfer_charge",
+                "predicted_intent": "top_up_by_card_charge",
+                "true_category": "fee_dispute",
+                "predicted_category": "fee_dispute",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 45,
+                "text": "البلايس اللي يمكن فيها سحب الفلوس",
+                "language": "darija",
+                "true_intent": "atm_support",
+                "predicted_intent": "cash_withdrawal_not_recognised",
+                "true_category": "other",
+                "predicted_category": "suspected_fraud",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 46,
+                "text": "ماكانوش يسمحوني نخرج من الصراف الآلي",
+                "language": "darija",
+                "true_intent": "declined_cash_withdrawal",
+                "predicted_intent": "card_swallowed",
+                "true_category": "card_problem",
+                "predicted_category": "card_problem",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 52,
+                "text": "تحويل الحساب لي كنت باغي ندير فشل.",
+                "language": "darija",
+                "true_intent": "beneficiary_not_allowed",
+                "predicted_intent": "failed_transfer",
+                "true_category": "transfer_problem",
+                "predicted_category": "transfer_problem",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 53,
+                "text": "Do you support changing the currency I use?",
+                "language": "en",
+                "true_intent": "exchange_via_app",
+                "predicted_intent": "supported_cards_and_currencies",
+                "true_category": "other",
+                "predicted_category": "other",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 56,
+                "text": "علاش ماعنديش التحويل ديالي؟",
+                "language": "darija",
+                "true_intent": "balance_not_updated_after_bank_transfer",
+                "predicted_intent": "failed_transfer",
+                "true_category": "transfer_problem",
+                "predicted_category": "transfer_problem",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 57,
+                "text": "شحال دالوقت باش توصل لاكارط؟",
+                "language": "darija",
+                "true_intent": "card_arrival",
+                "predicted_intent": "card_delivery_estimate",
+                "true_category": "card_problem",
+                "predicted_category": "card_problem",
+                "error_type": "intent_misclassification"
+            },
+            {
+                "example_number": 66,
+                "text": "What is the average pending time for a transaction?",
+                "language": "en",
+                "true_intent": "pending_transfer",
+                "predicted_intent": "pending_card_payment",
+                "true_category": "transfer_problem",
+                "predicted_category": "card_problem",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 68,
+                "text": "حاولت نشارجي ولكن التطبيق ما خدمش .",
+                "language": "darija",
+                "true_intent": "top_up_failed",
+                "predicted_intent": "unable_to_verify_identity",
+                "true_category": "transfer_problem",
+                "predicted_category": "account_access",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 69,
+                "text": "اشنو نوع من الودائع اللي تقدر تقبلو فالحساب ديالي؟",
+                "language": "darija",
+                "true_intent": "top_up_by_cash_or_cheque",
+                "predicted_intent": "supported_cards_and_currencies",
+                "true_category": "transfer_problem",
+                "predicted_category": "other",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 71,
+                "text": "شحال غنخلص باش نستقبل فلوس؟",
+                "language": "darija",
+                "true_intent": "top_up_by_bank_transfer_charge",
+                "predicted_intent": "transfer_timing",
+                "true_category": "fee_dispute",
+                "predicted_category": "transfer_problem",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 73,
+                "text": "عندي سحب نقدي محبوس",
+                "language": "darija",
+                "true_intent": "pending_cash_withdrawal",
+                "predicted_intent": "cash_withdrawal_not_recognised",
+                "true_category": "card_problem",
+                "predicted_category": "suspected_fraud",
+                "error_type": "category_misclassification"
+            },
+            {
+                "example_number": 74,
+                "text": "خاصني نعاود نطلب البطاقة الافتراضية ديالي!",
+                "language": "darija",
+                "true_intent": "getting_virtual_card",
+                "predicted_intent": "virtual_card_not_working",
+                "true_category": "card_problem",
+                "predicted_category": "card_problem",
+                "error_type": "intent_misclassification"
+            }
+        ]
+    },
+    "latency": {
+        "batch_size": 601,
+        "batch_prediction_time_seconds": 0.027355700032785535,
+        "mean_latency_ms": 1.0285091498469974,
+        "p50_latency_ms": 0.9078999282792211,
+        "p95_latency_ms": 1.542300102300942,
+        "max_latency_ms": 6.074000033549964,
+        "measurement_unit": "milliseconds"
+    },
+    "cost": {
+        "external_api_cost": 0.0,
+        "currency": "USD",
+        "explanation": "The classifier runs locally and does not use an external inference API. Local electricity and hardware costs are not included."
     }
 }

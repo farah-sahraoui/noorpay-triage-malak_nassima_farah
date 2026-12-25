@@ -1,22 +1,41 @@
 
 # NoorPay — Model Evaluation Report
 
-## 1. Evaluation setup
+## 1. Evaluation Setup
 
-- **Model:** TF-IDF + Logistic Regression
-- **Evaluation dataset:** `data/dev.jsonl`
-- **Evaluation split:** Development set
-- **Number of examples:** 601
-- **Number of intents:** 77
-- **Number of categories:** 6
-- **Languages:** English and Moroccan Darija
-- **Evaluator:** Automated Python evaluation script (`evaluate.py`)
+| Item | Description |
+|---|---|
+| Model | TF-IDF + Logistic Regression |
+| Saved model | `noorpay_model.joblib` |
+| Evaluation dataset | `data/dev.jsonl` |
+| Evaluation split | Development set |
+| Number of examples | 601 |
+| Number of intents | 77 |
+| Number of categories | 6 |
+| Languages | English and Moroccan Darija |
+| Evaluator | Automated Python script (`evaluate.py`) |
 
-The evaluator loads the saved classifier, predicts the category for each development example, and compares predictions with the ground-truth labels.
+The evaluator loads the saved classifier and predicts an intent for each complaint in the development dataset. The predicted intents are mapped to their corresponding categories using the project taxonomy.
 
-The evaluation script calculates accuracy, macro precision, macro recall, macro F1, weighted F1, per-category metrics, language-specific metrics, fraud recall, and a confusion matrix.
+Predictions are compared with the ground-truth labels provided in the development dataset.
 
-## 2. Overall results
+The evaluator calculates:
+
+- Category accuracy
+- Intent accuracy
+- Macro precision
+- Macro recall
+- Macro F1-score
+- Weighted F1-score
+- Per-category precision, recall, and F1-score
+- Fraud recall
+- English and Darija performance
+- Confusion matrix
+- Individual misclassified examples
+
+The evaluation results are saved in `evaluation_results.json`.
+
+## 2. Overall Results
 
 | Metric | Result |
 |---|---:|
@@ -28,9 +47,13 @@ The evaluation script calculates accuracy, macro precision, macro recall, macro 
 | Weighted F1 | 87.86% |
 | Fraud recall | 82.98% |
 
-## 3. Per-category performance
+The classifier achieves 87.05% macro F1 across the six categories. Its intent accuracy is lower because predicting the correct category does not necessarily mean predicting the exact intent.
 
-| Category | Precision | Recall | F1 | Support |
+This distinction is important because the system must identify both the general complaint category and the more specific complaint intent.
+
+## 3. Per-Category Performance
+
+| Category | Precision | Recall | F1-score | Support |
 |---|---:|---:|---:|---:|
 | Transfer problem | 88.97% | 87.16% | 88.05% | 148 |
 | Card problem | 92.94% | 88.27% | 90.54% | 179 |
@@ -39,7 +62,13 @@ The evaluation script calculates accuracy, macro precision, macro recall, macro 
 | Suspected fraud | 81.25% | 82.98% | 82.11% | 47 |
 | Other | 84.42% | 89.04% | 86.67% | 73 |
 
-## 4. Language-specific performance
+Card problems have the highest F1-score at 90.54%.
+
+Suspected fraud has an F1-score of 82.11% and a recall of 82.98%. This means that some actual fraud complaints are still classified into other categories, making fraud detection an important area for improvement.
+
+Account access achieves 100% recall on this development set, although its precision is 80.33%.
+
+## 4. Language-Specific Performance
 
 | Metric | English | Darija |
 |---|---:|---:|
@@ -50,11 +79,20 @@ The evaluation script calculates accuracy, macro precision, macro recall, macro 
 | Macro F1 | 95.49% | 78.68% |
 | Fraud recall | 91.67% | 73.91% |
 
-The model performs better on English than on Darija. Darija is therefore an important area for future improvement.
+The model performs considerably better on English than on Moroccan Darija.
 
-## 5. Confusion matrix
+The 16.81 percentage-point difference in macro F1 indicates that Darija classification needs further improvement.
 
-Rows represent actual categories and columns represent predicted categories.
+Potential improvement areas include:
+
+- Adding more representative Darija training examples.
+- Improving coverage of informal expressions and spelling variations.
+- Including more examples of semantically similar financial complaints.
+- Reviewing Darija-specific classification errors.
+
+## 5. Confusion Matrix
+
+Rows represent actual categories, while columns represent predicted categories.
 
 | Actual / Predicted | Transfer | Card | Fee | Account | Fraud | Other |
 |---|---:|---:|---:|---:|---:|---:|
@@ -67,9 +105,7 @@ Rows represent actual categories and columns represent predicted categories.
 
 There are 73 category-level misclassifications in the development set.
 
-## 6. Preliminary error analysis
-
-The confusion matrix reveals the following error distribution:
+### Category-level error distribution
 
 | Actual category | Misclassified examples |
 |---|---:|
@@ -81,61 +117,205 @@ The confusion matrix reveals the following error distribution:
 | Other | 8 |
 | **Total** | **73** |
 
-The largest number of category-level errors comes from card problems, transfer problems, and fee disputes.
+Card problems, transfer problems, and fee disputes account for most category-level errors.
 
-These categories can contain overlapping vocabulary, especially when a complaint mentions a failed payment, a card transaction, or an unexpected deduction.
+These categories sometimes contain overlapping vocabulary, particularly when complaints mention payments, card transactions, transfers, or unexpected charges.
 
-The Darija results also indicate that multilingual classification requires further improvement.
+## 6. Error Analysis: 20 Real Development Examples
 
-### Twenty individual development-set errors
+The evaluator extracted 20 actual misclassified complaints from `data/dev.jsonl`.
 
-The 20 actual complaint examples, their true labels, predicted labels, and error descriptions must be extracted from the model's predictions on `data/dev.jsonl` before this section can be considered complete.
+The examples below show the original complaint, its true intent, the predicted intent, and the error type.
 
-No individual examples are fabricated in this report.
+| # | Language | True intent | Predicted intent | Error type |
+|---:|---|---|---|---|
+| 1 | English | `top_up_failed` | `supported_cards_and_currencies` | Category error |
+| 2 | Darija | `pending_card_payment` | `transfer_timing` | Category error |
+| 3 | English | `direct_debit_payment_not_recognised` | `card_payment_not_recognised` | Intent error |
+| 4 | English | `lost_or_stolen_card` | `card_arrival` | Category error |
+| 5 | Darija | `order_physical_card` | `card_payment_fee_charged` | Category error |
+| 6 | Darija | `card_payment_wrong_exchange_rate` | `card_swallowed` | Category error |
+| 7 | Darija | `failed_transfer` | `top_up_by_cash_or_cheque` | Intent error |
+| 8 | English | `top_up_by_bank_transfer_charge` | `top_up_by_card_charge` | Intent error |
+| 9 | Darija | `atm_support` | `cash_withdrawal_not_recognised` | Category error |
+| 10 | Darija | `declined_cash_withdrawal` | `card_swallowed` | Intent error |
+| 11 | Darija | `beneficiary_not_allowed` | `failed_transfer` | Intent error |
+| 12 | English | `exchange_via_app` | `supported_cards_and_currencies` | Intent error |
+| 13 | Darija | `balance_not_updated_after_bank_transfer` | `failed_transfer` | Intent error |
+| 14 | Darija | `card_arrival` | `card_delivery_estimate` | Intent error |
+| 15 | English | `pending_transfer` | `pending_card_payment` | Category error |
+| 16 | Darija | `top_up_failed` | `unable_to_verify_identity` | Category error |
+| 17 | Darija | `top_up_by_cash_or_cheque` | `supported_cards_and_currencies` | Category error |
+| 18 | Darija | `top_up_by_bank_transfer_charge` | `transfer_timing` | Category error |
+| 19 | Darija | `pending_cash_withdrawal` | `cash_withdrawal_not_recognised` | Category error |
+| 20 | Darija | `getting_virtual_card` | `virtual_card_not_working` | Intent error |
 
-## 7. Evaluator choice
+### Main Error Patterns
 
-The project uses a deterministic Python evaluator.
+**1. Confusion between similar financial operations**
 
-This choice is appropriate because:
+For example, the complaint:
 
-- The development dataset has ground-truth labels.
-- Predictions can be compared directly with those labels.
+"I can't add any more money."
+
+was classified as `supported_cards_and_currencies` instead of `top_up_failed`.
+
+The model had difficulty distinguishing a failed top-up from a question about supported payment methods.
+
+**2. Confusion between transfers and card payments**
+
+A complaint asking about the average pending time for a transaction was classified as `pending_card_payment` instead of `pending_transfer`.
+
+This indicates that the model sometimes relies on overlapping payment-related vocabulary without correctly identifying the specific operation.
+
+**3. Darija language ambiguity**
+
+Several Darija complaints were assigned to incorrect categories or intents.
+
+For example:
+
+"شحال غنخلص باش نستقبل فلوس؟"
+
+was classified as `transfer_timing` instead of `top_up_by_bank_transfer_charge`.
+
+This suggests that informal Darija expressions and financial vocabulary require additional training examples.
+
+**4. Confusion between similar intents within the same category**
+
+The complaint:
+
+"Do you charge anything for topping up?"
+
+was classified as `top_up_by_card_charge` instead of `top_up_by_bank_transfer_charge`.
+
+Both intents belong to `fee_dispute`, so the category was correct but the exact intent was not.
+
+**5. Fraud-related classification errors**
+
+The complaint:
+
+"Can you tell me the status of my new card?"
+
+had the true intent `lost_or_stolen_card` but was predicted as `card_arrival`.
+
+This is particularly important because the true category was `suspected_fraud`, while the predicted category was `card_problem`.
+
+### Error Analysis Conclusion
+
+The inspected examples reveal two main weaknesses:
+
+- Distinguishing between closely related intents.
+- Correctly interpreting short, informal, or ambiguous Darija complaints.
+
+Fraud-related errors also require special attention because incorrect categorization may affect complaint prioritization and human review.
+
+These findings suggest that improving Darija training coverage, adding difficult examples, and strengthening fraud-related safeguards are useful next steps.
+
+## 7. Evaluator Choice
+
+The project uses a deterministic Python evaluation script (`evaluate.py`).
+
+This approach is appropriate because:
+
+- The development dataset contains ground-truth labels.
+- Predictions can be compared directly against those labels.
 - Metrics are reproducible.
-- The same evaluation can be rerun after model changes.
-- The evaluator does not require an external LLM or manual subjective scoring.
+- Evaluation can be repeated after model changes.
+- No external LLM or subjective manual scoring is required.
 
-## 8. Regression testing
+The script loads the saved model rather than training a new model during evaluation. This ensures that the reported results correspond to the saved classifier.
 
-The project includes `test_triage.py`, which checks:
+## 8. Inference Latency and Cost
 
-1. Complaint routing.
-2. Sensitive-data masking.
-3. Information extraction.
-4. JSONL complaint reading.
-5. The complete complaint-processing pipeline.
+Inference performance was measured locally using the saved classifier and the 601 complaints in the development dataset.
 
-The test suite was executed using:
+### Latency Results
+
+| Measurement | Result |
+|---|---:|
+| Batch size | 601 complaints |
+| Batch prediction time | 0.0274 seconds |
+| Mean individual latency | 1.029 ms |
+| P50 individual latency | 0.908 ms |
+| P95 individual latency | 1.542 ms |
+| Maximum individual latency | 6.074 ms |
+
+The batch prediction time measures one prediction call over all 601 complaints.
+
+The individual latency measurements were collected by predicting each complaint separately. P50 represents the median latency, while P95 represents the latency below which 95% of individual predictions completed.
+
+These are local benchmark measurements and may vary depending on hardware and system load.
+
+### Cost
+
+| Cost item | Result |
+|---|---:|
+| External inference API cost | $0.00 |
+| External LLM usage | None |
+
+The classifier runs locally and does not call an external inference API. Therefore, there is no external API inference cost.
+
+Local electricity and hardware costs are not included in this measurement.
+
+## 9. Regression and Functional Testing
+
+The project includes `test_triage.py`, which was executed using:
 
 `python test_triage.py`
 
-**Observed result:** All five test groups passed.
+### Observed Test Results
+
+All five existing test groups passed:
+
+1. Complaint routing.
+2. Sensitive-data masking and security checks.
+3. Information extraction.
+4. JSONL complaint reading.
+5. Complete complaint-processing pipeline.
 
 The complete pipeline test processed seven complaints successfully.
 
-### Security traps and real failure cases
+Observed output:
 
-The required regression suite must also verify:
+- Complaints processed: 7
+- Sent to human review: 6
+- Automatically processed: 1
+- All existing test groups passed.
 
-- The original 10 security traps from `traps.jsonl`.
-- Two real failures identified from development-set evaluation.
+### Security Trap Tests
 
-These 12 cases must be explicitly included in executable regression tests. Their coverage and results still need verification.
+The project includes `traps.jsonl`, which contains security-related test cases.
 
-## 9. Conclusion
+However, the existence of this file does not by itself demonstrate that all trap cases have been executed and passed.
 
-The TF-IDF + Logistic Regression classifier achieves 87.05% macro F1 and 87.85% category accuracy on the 601-example development set.
+The execution results and assertions for all 10 security traps must be verified and documented separately.
 
-English performance is stronger than Darija performance. Fraud recall is 82.98%, which makes fraud-related errors an important area for continued attention.
+### Real Failure Regression Tests
 
-The project has a reproducible evaluation script and a passing basic pipeline test suite. Individual error analysis and the complete 12-case regression suite remain to be finalized.
+Two real model failures should be selected from the development-set error analysis and added to the regression suite.
+
+These tests should verify the expected safe behavior of the system, particularly for fraud-related complaints and incorrect routing.
+
+The two cases and their test outcomes must be documented after their execution.
+
+### Regression Test Status
+
+The existing five functional test groups passed. The additional 10 security traps and two real failure regression cases still require explicit execution and verification.
+
+## 10. Conclusion
+
+The TF-IDF + Logistic Regression classifier achieves:
+
+- **87.05% macro F1**
+- **87.85% category accuracy**
+- **77.20% intent accuracy**
+- **82.98% fraud recall**
+
+The model performs considerably better on English than on Moroccan Darija, with macro F1 scores of 95.49% and 78.68%, respectively.
+
+The error analysis identifies confusion between similar financial intents, cross-category payment errors, and Darija interpretation difficulties as important areas for improvement.
+
+The local inference benchmark also shows low measured prediction latency, with a P95 individual latency of approximately 1.54 ms on the tested machine.
+
+The project has a reproducible evaluation script, saved evaluation results, and passing basic functional tests. The additional security-trap and real-failure regression tests must be completed and verified before the full regression suite can be considered finished.
+

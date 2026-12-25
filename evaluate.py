@@ -1,4 +1,6 @@
+
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +38,9 @@ CATEGORIES = [
 ]
 
 LANGUAGES = ["en", "darija"]
+
+# Number of real model errors to save for analysis
+MAX_ERROR_EXAMPLES = 20
 
 
 # ============================================================
@@ -162,7 +167,101 @@ def calculate_metrics(actual, predicted):
 
 
 # ============================================================
-# 4. EVALUATE THE SAVED MODEL
+# 4. EXTRACT REAL MODEL ERRORS
+# ============================================================
+
+def extract_errors(dev, predicted_intents, actual_categories,
+                   predicted_categories):
+
+    errors = []
+    error_counts = {
+        "category_misclassification": 0,
+        "intent_misclassification": 0,
+    }
+
+    for index in range(len(dev)):
+
+        true_intent = str(dev.iloc[index]["intent"])
+        predicted_intent = str(predicted_intents[index])
+
+        true_category = str(actual_categories[index])
+        predicted_category = str(predicted_categories[index])
+
+        # Ignore examples where the intent is correct
+        if true_intent == predicted_intent:
+            continue
+
+        # Classify the error
+        if true_category != predicted_category:
+            error_type = "category_misclassification"
+        else:
+            error_type = "intent_misclassification"
+
+        error_counts[error_type] += 1
+
+        # Save the first 20 real errors
+        if len(errors) < MAX_ERROR_EXAMPLES:
+
+            errors.append({
+                "example_number": int(index + 1),
+                "text": str(dev.iloc[index]["text"]),
+                "language": str(dev.iloc[index]["lang"]),
+                "true_intent": true_intent,
+                "predicted_intent": predicted_intent,
+                "true_category": true_category,
+                "predicted_category": predicted_category,
+                "error_type": error_type,
+            })
+
+    return {
+        "total_intent_errors": int(sum(error_counts.values())),
+        "saved_examples": len(errors),
+        "error_counts": error_counts,
+        "examples": errors,
+    }
+
+
+# ============================================================
+# 5. MEASURE INFERENCE LATENCY
+# ============================================================
+
+def measure_latency(model, texts):
+
+    # Measure one batch prediction
+    batch_start = time.perf_counter()
+
+    model.predict(texts)
+
+    batch_time = time.perf_counter() - batch_start
+
+    # Measure individual complaint prediction latency
+    individual_times = []
+
+    for complaint in texts:
+
+        start = time.perf_counter()
+
+        model.predict([complaint])
+
+        elapsed = time.perf_counter() - start
+
+        individual_times.append(elapsed * 1000)
+
+    latencies = np.asarray(individual_times)
+
+    return {
+        "batch_size": int(len(texts)),
+        "batch_prediction_time_seconds": float(batch_time),
+        "mean_latency_ms": float(np.mean(latencies)),
+        "p50_latency_ms": float(np.percentile(latencies, 50)),
+        "p95_latency_ms": float(np.percentile(latencies, 95)),
+        "max_latency_ms": float(np.max(latencies)),
+        "measurement_unit": "milliseconds",
+    }
+
+
+# ============================================================
+# 6. EVALUATE THE SAVED MODEL
 # ============================================================
 
 def evaluate_model():
@@ -195,6 +294,11 @@ def evaluate_model():
     if dev.empty:
         raise ValueError("The development dataset is empty.")
 
+    if dev[list(required_columns)].isnull().any().any():
+        raise ValueError(
+            "The development dataset contains missing required values."
+        )
+
     # Verify category labels against the taxonomy
     actual_categories = [
         intent_to_category(intent)
@@ -206,17 +310,27 @@ def evaluate_model():
             "The category column does not match the intent taxonomy."
         )
 
-    # Load the exact trained model used by the project
+    # Load the trained model
     print("\nLoading saved classifier...")
 
     model = load_classifier(str(MODEL_PATH))
 
+    # Prepare complaint texts
+    texts = dev["text"].astype(str).tolist()
+
+    # Measure inference latency
+    print("Measuring inference latency...")
+
+    latency_results = measure_latency(model, texts)
+
     # Predict intents
     print("Predicting development examples...")
 
-    predicted_intents = model.predict(
-        dev["text"].tolist()
-    )
+    predicted_intents = model.predict(texts)
+
+    predicted_intents = [
+        str(intent) for intent in predicted_intents
+    ]
 
     # Convert predictions into categories
     predicted_categories = [
@@ -235,7 +349,7 @@ def evaluate_model():
 
     # Intent-level accuracy
     intent_accuracy = accuracy_score(
-        dev["intent"],
+        dev["intent"].astype(str),
         predicted_intents,
     )
 
@@ -268,6 +382,25 @@ def evaluate_model():
             predicted_categories[mask],
         )
 
+    # Extract real model errors
+    error_analysis = extract_errors(
+        dev,
+        predicted_intents,
+        actual_categories,
+        predicted_categories,
+    )
+
+    # Cost information
+    cost_results = {
+        "external_api_cost": 0.0,
+        "currency": "USD",
+        "explanation": (
+            "The classifier runs locally and does not use "
+            "an external inference API. Local electricity "
+            "and hardware costs are not included."
+        ),
+    }
+
     # Build structured evaluation results
     results = {
         "evaluation_info": {
@@ -287,6 +420,12 @@ def evaluate_model():
         "by_language": language_results,
 
         "confusion_matrix": confusion_matrix_data,
+
+        "error_analysis": error_analysis,
+
+        "latency": latency_results,
+
+        "cost": cost_results,
     }
 
     # Save results as JSON
@@ -298,7 +437,7 @@ def evaluate_model():
             ensure_ascii=False,
         )
 
-    # Print summary
+    # Print overall results
     print("\n========== OVERALL RESULTS ==========")
 
     print(f"Examples: {overall['samples']}")
@@ -310,6 +449,7 @@ def evaluate_model():
     print(f"Weighted F1: {overall['weighted_f1']:.4f}")
     print(f"Fraud recall: {overall['fraud_recall']:.4f}")
 
+    # Print per-category results
     print("\n========== PER-CATEGORY RESULTS ==========")
 
     for category, metrics in overall["per_category"].items():
@@ -320,6 +460,7 @@ def evaluate_model():
         print(f"  F1:        {metrics['f1']:.4f}")
         print(f"  Support:   {metrics['support']}")
 
+    # Print language results
     print("\n========== LANGUAGE RESULTS ==========")
 
     for language, metrics in language_results.items():
@@ -334,6 +475,7 @@ def evaluate_model():
             print(f"  Macro F1:  {metrics['macro_f1']:.4f}")
             print(f"  Fraud recall: {metrics['fraud_recall']:.4f}")
 
+    # Print confusion matrix
     print("\n========== CONFUSION MATRIX ==========")
 
     print(
@@ -344,6 +486,50 @@ def evaluate_model():
         )
     )
 
+    # Print error analysis
+    print("\n========== ERROR ANALYSIS ==========")
+
+    print(
+        f"Total intent errors: "
+        f"{error_analysis['total_intent_errors']}"
+    )
+
+    print(
+        f"Saved error examples: "
+        f"{error_analysis['saved_examples']}"
+    )
+
+    for error_type, count in error_analysis["error_counts"].items():
+        print(f"{error_type}: {count}")
+
+    # Print latency
+    print("\n========== INFERENCE LATENCY ==========")
+
+    print(
+        f"Batch prediction time: "
+        f"{latency_results['batch_prediction_time_seconds']:.4f} seconds"
+    )
+
+    print(
+        f"Mean latency: "
+        f"{latency_results['mean_latency_ms']:.3f} ms"
+    )
+
+    print(
+        f"P50 latency: "
+        f"{latency_results['p50_latency_ms']:.3f} ms"
+    )
+
+    print(
+        f"P95 latency: "
+        f"{latency_results['p95_latency_ms']:.3f} ms"
+    )
+
+    print(
+        f"External API cost: "
+        f"${cost_results['external_api_cost']:.2f}"
+    )
+
     print("\nEvaluation results saved to:")
     print(OUTPUT_PATH)
 
@@ -351,9 +537,10 @@ def evaluate_model():
 
 
 # ============================================================
-# 5. MAIN
+# 7. MAIN
 # ============================================================
 
 if __name__ == "__main__":
 
     evaluate_model()
+
