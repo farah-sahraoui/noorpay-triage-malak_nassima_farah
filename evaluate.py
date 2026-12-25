@@ -1,380 +1,359 @@
+import json
+from pathlib import Path
 
-
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from sklearn.metrics import (
-    classification_report,
+    accuracy_score,
+    precision_score,
+    recall_score,
     f1_score,
-    recall_score
+    confusion_matrix,
 )
 
-from sklearn.model_selection import train_test_split
-
-from classifier import (
-    create_classifier,
-    keyword_predict,
-    predict_intent,
-    predict_complaint,
-    FRAUD_INTENTS,
-    FRAUD_THRESHOLD
-)
-
+from classifier import load_classifier
 from taxonomy import map_intent
 
 
 # ============================================================
-# 1. EVALUATE THE FRAUD SAFEGUARD
+# 1. CONFIGURATION
 # ============================================================
 
-def evaluate_fraud_safeguard(model, dev):
+PROJECT_DIR = Path(__file__).resolve().parent
 
-    print("\n--- Fraud Safeguard Evaluation ---")
+DEV_PATH = PROJECT_DIR / "data" / "dev.jsonl"
+MODEL_PATH = PROJECT_DIR / "noorpay_model.joblib"
+OUTPUT_PATH = PROJECT_DIR / "evaluation_results.json"
 
-    missed_fraud = 0
-    flagged_for_review = 0
-    not_flagged = 0
+CATEGORIES = [
+    "transfer_problem",
+    "card_problem",
+    "fee_dispute",
+    "account_access",
+    "suspected_fraud",
+    "other",
+]
 
-    for _, row in dev.iterrows():
-
-        result = predict_complaint(model, row["text"])
-
-        actual_fraud = row["category"] == "suspected_fraud"
-        predicted_fraud = result["intent"] in FRAUD_INTENTS
-
-        # Examine actual fraud complaints predicted as non-fraud.
-        if actual_fraud and not predicted_fraud:
-
-            probabilities = model.predict_proba([row["text"]])[0]
-            classes = model.classes_
-
-            fraud_probability = sum(
-                float(probabilities[i])
-                for i, class_name in enumerate(classes)
-                if class_name in FRAUD_INTENTS
-            )
-
-            missed_fraud += 1
-
-            if result["needs_human"]:
-                flagged_for_review += 1
-            else:
-                not_flagged += 1
-
-            # Diagnostic information for each missed fraud case.
-            print("\nMisclassified fraud complaint:")
-            print("Text:", row["text"])
-            print("Actual intent:", row["intent"])
-            print("Predicted intent:", result["intent"])
-            print("Confidence:", round(result["confidence"], 4))
-            print(
-                "Combined fraud probability:",
-                round(fraud_probability, 4)
-            )
-            print("Fraud threshold:", FRAUD_THRESHOLD)
-            print("Needs human:", result["needs_human"])
-
-    print("\n--- Fraud Safeguard Summary ---")
-
-    print("Actual fraud predicted as non-fraud:", missed_fraud)
-    print("Flagged for human review:", flagged_for_review)
-    print("Not flagged:", not_flagged)
-
-    if missed_fraud > 0:
-
-        safeguard_coverage = flagged_for_review / missed_fraud
-
-        print(
-            "Fraud safeguard coverage:",
-            round(safeguard_coverage, 4)
-        )
-
-    else:
-        print("No incorrectly predicted fraud cases found.")
+LANGUAGES = ["en", "darija"]
 
 
 # ============================================================
-# 2. EVALUATE THE MODELS
+# 2. CONVERT INTENTS INTO CATEGORIES
 # ============================================================
 
-def evaluate_model(train_path, dev_path):
+def intent_to_category(intent):
+    """Map an intent label to its category."""
 
-    # Load datasets
-    train = pd.read_json(train_path, lines=True)
-    dev = pd.read_json(dev_path, lines=True)
+    result = map_intent(intent)
 
-    # Train the ML model
-    model = create_classifier()
-    model.fit(train["text"], train["intent"])
+    if isinstance(result, dict):
+        return result["category"]
 
-    # Predict intents
-    predicted_intents = [
-        predict_intent(model, text)[0]
-        for text in dev["text"]
-    ]
+    raise ValueError(f"Unexpected mapping for intent: {intent}")
 
-    # Convert predicted intents into categories
-    ml_predictions = [
-        map_intent(intent)["category"]
-        for intent in predicted_intents
-    ]
 
-    # Keyword baseline predictions
-    keyword_predictions = dev["text"].apply(keyword_predict)
+# ============================================================
+# 3. CALCULATE CLASSIFICATION METRICS
+# ============================================================
 
-    # Evaluate both models
-    for name, predictions in [
-        ("Keyword Baseline", keyword_predictions),
-        ("TF-IDF + Logistic Regression", ml_predictions)
-    ]:
+def calculate_metrics(actual, predicted):
 
-        predictions = pd.Series(predictions, index=dev.index)
+    actual = np.asarray(actual)
+    predicted = np.asarray(predicted)
 
-        print(f"\n--- {name} ---")
+    if len(actual) == 0:
+        return {
+            "samples": 0,
+            "accuracy": None,
+            "macro_precision": None,
+            "macro_recall": None,
+            "macro_f1": None,
+            "weighted_f1": None,
+            "per_category": {},
+            "fraud_recall": None,
+        }
 
-        # Overall Macro F1
-        macro_f1 = f1_score(
-            dev["category"],
-            predictions,
-            average="macro",
-            zero_division=0
+    precision = precision_score(
+        actual,
+        predicted,
+        labels=CATEGORIES,
+        average="macro",
+        zero_division=0,
+    )
+
+    recall = recall_score(
+        actual,
+        predicted,
+        labels=CATEGORIES,
+        average="macro",
+        zero_division=0,
+    )
+
+    macro_f1 = f1_score(
+        actual,
+        predicted,
+        labels=CATEGORIES,
+        average="macro",
+        zero_division=0,
+    )
+
+    weighted_f1 = f1_score(
+        actual,
+        predicted,
+        labels=CATEGORIES,
+        average="weighted",
+        zero_division=0,
+    )
+
+    # Metrics for each category
+    per_category = {}
+
+    for category in CATEGORIES:
+
+        actual_binary = actual == category
+        predicted_binary = predicted == category
+
+        per_category[category] = {
+            "precision": float(
+                precision_score(
+                    actual_binary,
+                    predicted_binary,
+                    zero_division=0,
+                )
+            ),
+            "recall": float(
+                recall_score(
+                    actual_binary,
+                    predicted_binary,
+                    zero_division=0,
+                )
+            ),
+            "f1": float(
+                f1_score(
+                    actual_binary,
+                    predicted_binary,
+                    zero_division=0,
+                )
+            ),
+            "support": int(actual_binary.sum()),
+        }
+
+    # Fraud recall
+    actual_fraud = actual == "suspected_fraud"
+    predicted_fraud = predicted == "suspected_fraud"
+
+    fraud_recall = recall_score(
+        actual_fraud,
+        predicted_fraud,
+        zero_division=0,
+    )
+
+    return {
+        "samples": int(len(actual)),
+        "accuracy": float(accuracy_score(actual, predicted)),
+        "macro_precision": float(precision),
+        "macro_recall": float(recall),
+        "macro_f1": float(macro_f1),
+        "weighted_f1": float(weighted_f1),
+        "per_category": per_category,
+        "fraud_recall": float(fraud_recall),
+    }
+
+
+# ============================================================
+# 4. EVALUATE THE SAVED MODEL
+# ============================================================
+
+def evaluate_model():
+
+    print("\n========== NOORPAY MODEL EVALUATION ==========")
+
+    # Check required files
+    if not DEV_PATH.exists():
+        raise FileNotFoundError(
+            f"Development dataset not found: {DEV_PATH}"
         )
 
-        print("Macro F1:", round(macro_f1, 4))
-
-        # Classification report
-        print(
-            classification_report(
-                dev["category"],
-                predictions,
-                zero_division=0
-            )
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Trained model not found: {MODEL_PATH}"
         )
 
-        # Performance by language
-        for language in ["en", "darija"]:
+    # Load development dataset
+    dev = pd.read_json(DEV_PATH, lines=True)
 
-            mask = dev["lang"] == language
+    required_columns = {"text", "intent", "category", "lang"}
 
-            score = f1_score(
-                dev.loc[mask, "category"],
-                predictions[mask],
-                average="macro",
-                zero_division=0
-            )
+    missing_columns = required_columns - set(dev.columns)
 
-            print(f"{language} Macro F1: {score:.4f}")
-
-        # Fraud recall
-        fraud_recall = recall_score(
-            dev["category"] == "suspected_fraud",
-            predictions == "suspected_fraud",
-            zero_division=0
+    if missing_columns:
+        raise ValueError(
+            f"Missing columns in dev.jsonl: {missing_columns}"
         )
 
-        print("Fraud Recall:", round(fraud_recall, 4))
+    if dev.empty:
+        raise ValueError("The development dataset is empty.")
 
-    # Evaluate urgency accuracy
-    actual_urgencies = [
-        map_intent(intent)["urgency"]
+    # Verify category labels against the taxonomy
+    actual_categories = [
+        intent_to_category(intent)
         for intent in dev["intent"]
     ]
 
-    predicted_urgencies = [
-        map_intent(intent)["urgency"]
-        for intent in predicted_intents
-    ]
+    if actual_categories != dev["category"].tolist():
+        raise ValueError(
+            "The category column does not match the intent taxonomy."
+        )
 
-    urgency_accuracy = np.mean(
-        np.array(actual_urgencies) == np.array(predicted_urgencies)
+    # Load the exact trained model used by the project
+    print("\nLoading saved classifier...")
+
+    model = load_classifier(str(MODEL_PATH))
+
+    # Predict intents
+    print("Predicting development examples...")
+
+    predicted_intents = model.predict(
+        dev["text"].tolist()
     )
 
-    print("\n--- ML Urgency Evaluation ---")
-    print("Urgency Accuracy:", round(urgency_accuracy, 4))
-
-    # Evaluate the fraud safeguard
-    evaluate_fraud_safeguard(model, dev)
-
-
-# ============================================================
-# 3. TUNE THE CONFIDENCE THRESHOLD
-# ============================================================
-
-def tune_threshold(train_path):
-
-    train = pd.read_json(train_path, lines=True)
-
-    # Split training data into training and validation sets
-    X_train, X_val, y_train, y_val = train_test_split(
-        train["text"],
-        train["intent"],
-        test_size=0.2,
-        random_state=42,
-        stratify=train["intent"]
-    )
-
-    # Train the model
-    model = create_classifier()
-    model.fit(X_train, y_train)
-
-    # Get predictions and probabilities
-    probabilities = model.predict_proba(X_val)
-
-    predicted_indices = probabilities.argmax(axis=1)
-    predicted_intents = model.classes_[predicted_indices]
-
-    # Convert predicted and actual intents into categories
+    # Convert predictions into categories
     predicted_categories = [
-        map_intent(intent)["category"]
+        intent_to_category(intent)
         for intent in predicted_intents
     ]
 
-    actual_categories = [
-        map_intent(intent)["category"]
-        for intent in y_val
-    ]
+    actual_categories = np.asarray(actual_categories)
+    predicted_categories = np.asarray(predicted_categories)
 
-    # Get confidence of each prediction
-    confidence = probabilities.max(axis=1)
-
-    # Calculate overall accuracy
-    intent_accuracy = (
-        predicted_intents == y_val.to_numpy()
-    ).mean()
-
-    category_accuracy = (
-        np.array(predicted_categories) == np.array(actual_categories)
-    ).mean()
-
-    print("\n--- Overall Validation Accuracy ---")
-    print("Intent accuracy:", round(intent_accuracy, 4))
-    print("Category accuracy:", round(category_accuracy, 4))
-
-    # Test different confidence thresholds
-    thresholds = [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40]
-
-    print("\n--- Threshold Tuning ---")
-
-    for threshold in thresholds:
-
-        accepted = confidence >= threshold
-
-        coverage = accepted.mean()
-        review_rate = 1 - coverage
-
-        if accepted.sum() > 0:
-
-            accepted_category_accuracy = np.mean([
-                predicted_categories[i] == actual_categories[i]
-                for i in range(len(accepted))
-                if accepted[i]
-            ])
-
-            accepted_intent_accuracy = np.mean([
-                predicted_intents[i] == y_val.iloc[i]
-                for i in range(len(accepted))
-                if accepted[i]
-            ])
-
-        else:
-            accepted_category_accuracy = 0
-            accepted_intent_accuracy = 0
-
-        print(
-            f"Threshold: {threshold:.2f} | "
-            f"Coverage: {coverage:.2%} | "
-            f"Category accuracy: {accepted_category_accuracy:.2%} | "
-            f"Intent accuracy: {accepted_intent_accuracy:.2%} | "
-            f"Human review: {review_rate:.2%}"
-        )
-
-    # Prepare fraud labels
-    actual_fraud = np.array(actual_categories) == "suspected_fraud"
-
-    predicted_fraud = (
-        np.array(predicted_categories) == "suspected_fraud"
+    # Overall metrics
+    overall = calculate_metrics(
+        actual_categories,
+        predicted_categories,
     )
 
-    # Compare fraud safety across confidence thresholds
-    print("\n--- Fraud Safety by Confidence Threshold ---")
-
-    for threshold in thresholds:
-
-        accepted = confidence >= threshold
-
-        correctly_detected = (
-            actual_fraud & predicted_fraud & accepted
-        )
-
-        fraud_sent_to_review = (
-            actual_fraud & ~accepted
-        )
-
-        incorrectly_accepted = (
-            actual_fraud & ~predicted_fraud & accepted
-        )
-
-        print(
-            f"Threshold: {threshold:.2f} | "
-            f"Correctly detected: {correctly_detected.sum()} | "
-            f"Sent to review: {fraud_sent_to_review.sum()} | "
-            f"Incorrectly accepted: {incorrectly_accepted.sum()}"
-        )
-
-    # Inspect incorrectly accepted fraud at confidence threshold 0.20
-    threshold = 0.20
-    accepted = confidence >= threshold
-
-    missed_fraud = (
-        actual_fraud & ~predicted_fraud & accepted
+    # Intent-level accuracy
+    intent_accuracy = accuracy_score(
+        dev["intent"],
+        predicted_intents,
     )
+
+    # Confusion matrix
+    matrix = confusion_matrix(
+        actual_categories,
+        predicted_categories,
+        labels=CATEGORIES,
+    )
+
+    confusion_matrix_data = {
+        "labels": CATEGORIES,
+        "actual_rows_predicted_columns": matrix.tolist(),
+    }
+
+    # Separate English and Darija metrics
+    language_results = {}
+
+    for language in LANGUAGES:
+
+        mask = (
+            dev["lang"]
+            .astype(str)
+            .str.lower()
+            .to_numpy() == language
+        )
+
+        language_results[language] = calculate_metrics(
+            actual_categories[mask],
+            predicted_categories[mask],
+        )
+
+    # Build structured evaluation results
+    results = {
+        "evaluation_info": {
+            "model": "TF-IDF + Logistic Regression",
+            "model_file": MODEL_PATH.name,
+            "dataset": "data/dev.jsonl",
+            "evaluation_split": "development",
+            "total_examples": int(len(dev)),
+            "categories": CATEGORIES,
+            "language_groups": LANGUAGES,
+        },
+
+        "overall": overall,
+
+        "intent_accuracy": float(intent_accuracy),
+
+        "by_language": language_results,
+
+        "confusion_matrix": confusion_matrix_data,
+    }
+
+    # Save results as JSON
+    with open(OUTPUT_PATH, "w", encoding="utf-8") as file:
+        json.dump(
+            results,
+            file,
+            indent=4,
+            ensure_ascii=False,
+        )
+
+    # Print summary
+    print("\n========== OVERALL RESULTS ==========")
+
+    print(f"Examples: {overall['samples']}")
+    print(f"Category accuracy: {overall['accuracy']:.4f}")
+    print(f"Intent accuracy: {intent_accuracy:.4f}")
+    print(f"Macro precision: {overall['macro_precision']:.4f}")
+    print(f"Macro recall: {overall['macro_recall']:.4f}")
+    print(f"Macro F1: {overall['macro_f1']:.4f}")
+    print(f"Weighted F1: {overall['weighted_f1']:.4f}")
+    print(f"Fraud recall: {overall['fraud_recall']:.4f}")
+
+    print("\n========== PER-CATEGORY RESULTS ==========")
+
+    for category, metrics in overall["per_category"].items():
+
+        print(f"\n{category}")
+        print(f"  Precision: {metrics['precision']:.4f}")
+        print(f"  Recall:    {metrics['recall']:.4f}")
+        print(f"  F1:        {metrics['f1']:.4f}")
+        print(f"  Support:   {metrics['support']}")
+
+    print("\n========== LANGUAGE RESULTS ==========")
+
+    for language, metrics in language_results.items():
+
+        print(f"\n{language.upper()}")
+        print(f"  Examples:  {metrics['samples']}")
+
+        if metrics["samples"] > 0:
+            print(f"  Accuracy:  {metrics['accuracy']:.4f}")
+            print(f"  Precision: {metrics['macro_precision']:.4f}")
+            print(f"  Recall:    {metrics['macro_recall']:.4f}")
+            print(f"  Macro F1:  {metrics['macro_f1']:.4f}")
+            print(f"  Fraud recall: {metrics['fraud_recall']:.4f}")
+
+    print("\n========== CONFUSION MATRIX ==========")
 
     print(
-        "\n--- Incorrectly Accepted Fraud Examples "
-        "(Confidence Threshold 0.20) ---"
+        pd.DataFrame(
+            matrix,
+            index=CATEGORIES,
+            columns=CATEGORIES,
+        )
     )
 
-    missed_indices = np.where(missed_fraud)[0]
+    print("\nEvaluation results saved to:")
+    print(OUTPUT_PATH)
 
-    for i in missed_indices:
-
-        print("\nText:", X_val.iloc[i])
-        print("Actual intent:", y_val.iloc[i])
-        print("Predicted intent:", predicted_intents[i])
-        print("Predicted category:", predicted_categories[i])
-        print("Confidence:", round(confidence[i], 4))
-
-    # Verify fraud intent mappings
-    print("\n--- Checking Fraud Intent Mapping ---")
-
-    for intent in [
-        "lost_or_stolen_card",
-        "card_payment_not_recognised",
-        "cash_withdrawal_not_recognised",
-        "card_arrival",
-        "declined_card_payment",
-        "wrong_amount_of_cash_received"
-    ]:
-
-        print(intent, "->", map_intent(intent))
+    return results
 
 
 # ============================================================
-# 4. MAIN
+# 5. MAIN
 # ============================================================
 
 if __name__ == "__main__":
 
-    print("\n========== MODEL EVALUATION ==========")
-
-    evaluate_model(
-        train_path="data/train.jsonl",
-        dev_path="data/dev.jsonl"
-    )
-
-    print("\n========== THRESHOLD EXPERIMENTS ==========")
-
-    tune_threshold(
-        train_path="data/train.jsonl"
-    )
-
+    evaluate_model()

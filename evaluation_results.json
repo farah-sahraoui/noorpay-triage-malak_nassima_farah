@@ -1,0 +1,225 @@
+{
+    "evaluation_info": {
+        "model": "TF-IDF + Logistic Regression",
+        "model_file": "noorpay_model.joblib",
+        "dataset": "data/dev.jsonl",
+        "evaluation_split": "development",
+        "total_examples": 601,
+        "categories": [
+            "transfer_problem",
+            "card_problem",
+            "fee_dispute",
+            "account_access",
+            "suspected_fraud",
+            "other"
+        ],
+        "language_groups": [
+            "en",
+            "darija"
+        ]
+    },
+    "overall": {
+        "samples": 601,
+        "accuracy": 0.8785357737104825,
+        "macro_precision": 0.8598335783000183,
+        "macro_recall": 0.8854327694848886,
+        "macro_f1": 0.8705258626133968,
+        "weighted_f1": 0.8786228701311156,
+        "per_category": {
+            "transfer_problem": {
+                "precision": 0.8896551724137931,
+                "recall": 0.8716216216216216,
+                "f1": 0.8805460750853242,
+                "support": 148
+            },
+            "card_problem": {
+                "precision": 0.9294117647058824,
+                "recall": 0.88268156424581,
+                "f1": 0.9054441260744985,
+                "support": 179
+            },
+            "fee_dispute": {
+                "precision": 0.88,
+                "recall": 0.8380952380952381,
+                "f1": 0.8585365853658536,
+                "support": 105
+            },
+            "account_access": {
+                "precision": 0.8032786885245902,
+                "recall": 1.0,
+                "f1": 0.8909090909090909,
+                "support": 49
+            },
+            "suspected_fraud": {
+                "precision": 0.8125,
+                "recall": 0.8297872340425532,
+                "f1": 0.8210526315789474,
+                "support": 47
+            },
+            "other": {
+                "precision": 0.8441558441558441,
+                "recall": 0.8904109589041096,
+                "f1": 0.8666666666666667,
+                "support": 73
+            }
+        },
+        "fraud_recall": 0.8297872340425532
+    },
+    "intent_accuracy": 0.7720465890183028,
+    "by_language": {
+        "en": {
+            "samples": 300,
+            "accuracy": 0.9533333333333334,
+            "macro_precision": 0.9511279182664726,
+            "macro_recall": 0.9597463620291037,
+            "macro_f1": 0.9549126948071809,
+            "weighted_f1": 0.953383173716734,
+            "per_category": {
+                "transfer_problem": {
+                    "precision": 0.9466666666666667,
+                    "recall": 0.9466666666666667,
+                    "f1": 0.9466666666666667,
+                    "support": 75
+                },
+                "card_problem": {
+                    "precision": 0.963855421686747,
+                    "recall": 0.9302325581395349,
+                    "f1": 0.9467455621301775,
+                    "support": 86
+                },
+                "fee_dispute": {
+                    "precision": 0.9821428571428571,
+                    "recall": 0.9649122807017544,
+                    "f1": 0.9734513274336283,
+                    "support": 57
+                },
+                "account_access": {
+                    "precision": 1.0,
+                    "recall": 1.0,
+                    "f1": 1.0,
+                    "support": 23
+                },
+                "suspected_fraud": {
+                    "precision": 0.9166666666666666,
+                    "recall": 0.9166666666666666,
+                    "f1": 0.9166666666666666,
+                    "support": 24
+                },
+                "other": {
+                    "precision": 0.8974358974358975,
+                    "recall": 1.0,
+                    "f1": 0.9459459459459459,
+                    "support": 35
+                }
+            },
+            "fraud_recall": 0.9166666666666666
+        },
+        "darija": {
+            "samples": 301,
+            "accuracy": 0.8039867109634552,
+            "macro_precision": 0.7761901160948348,
+            "macro_recall": 0.8082223907262825,
+            "macro_f1": 0.7867707869554965,
+            "weighted_f1": 0.8040360920193332,
+            "per_category": {
+                "transfer_problem": {
+                    "precision": 0.8285714285714286,
+                    "recall": 0.7945205479452054,
+                    "f1": 0.8111888111888111,
+                    "support": 73
+                },
+                "card_problem": {
+                    "precision": 0.896551724137931,
+                    "recall": 0.8387096774193549,
+                    "f1": 0.8666666666666667,
+                    "support": 93
+                },
+                "fee_dispute": {
+                    "precision": 0.75,
+                    "recall": 0.6875,
+                    "f1": 0.717391304347826,
+                    "support": 48
+                },
+                "account_access": {
+                    "precision": 0.6842105263157895,
+                    "recall": 1.0,
+                    "f1": 0.8125,
+                    "support": 26
+                },
+                "suspected_fraud": {
+                    "precision": 0.7083333333333334,
+                    "recall": 0.7391304347826086,
+                    "f1": 0.723404255319149,
+                    "support": 23
+                },
+                "other": {
+                    "precision": 0.7894736842105263,
+                    "recall": 0.7894736842105263,
+                    "f1": 0.7894736842105263,
+                    "support": 38
+                }
+            },
+            "fraud_recall": 0.7391304347826086
+        }
+    },
+    "confusion_matrix": {
+        "labels": [
+            "transfer_problem",
+            "card_problem",
+            "fee_dispute",
+            "account_access",
+            "suspected_fraud",
+            "other"
+        ],
+        "actual_rows_predicted_columns": [
+            [
+                129,
+                4,
+                5,
+                6,
+                0,
+                4
+            ],
+            [
+                8,
+                158,
+                3,
+                2,
+                5,
+                3
+            ],
+            [
+                4,
+                3,
+                88,
+                2,
+                3,
+                5
+            ],
+            [
+                0,
+                0,
+                0,
+                49,
+                0,
+                0
+            ],
+            [
+                1,
+                3,
+                2,
+                2,
+                39,
+                0
+            ],
+            [
+                3,
+                2,
+                2,
+                0,
+                1,
+                65
+            ]
+        ]
+    }
+}
