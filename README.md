@@ -28,6 +28,7 @@ Every suspected fraud complaint must be routed to:
 - `security.py`: sensitive-data masking and hidden-instruction detection
 - `extraction.py`: amount, date and transaction-ID extraction
 - `taxonomy.py`: fixed intent-to-category mapping
+- `app.py`: Streamlit dashboard interface
 - `data.md`: dataset exploration
 - `traps.jsonl`: adversarial security tests
 - `design.md`: system design document
@@ -73,6 +74,36 @@ Each result contains the mandatory fields:
 - `summary`
 - `confidence`
 - `needs_human`
+
+## Streamlit dashboard
+
+The project includes an interactive Streamlit dashboard implemented in `app.py`.
+
+Launch the dashboard with:
+
+    streamlit run app.py
+
+The dashboard provides the following pages:
+
+- Overview;
+- Complaints;
+- Process Complaint;
+- Human Review;
+- Fraud & Security;
+- Model Performance.
+
+The dashboard allows users to:
+
+- process one complaint manually;
+- upload a JSONL batch;
+- view classification results;
+- filter complaints;
+- inspect human-review cases;
+- monitor suspected fraud cases;
+- download results and review queues;
+- visualize operational confidence and category information.
+
+The dashboard uses the existing NoorPay pipeline. It does not replace the required JSONL interface or the formal evaluation performed by `evaluate.py`.
 
 ## Security features
 
